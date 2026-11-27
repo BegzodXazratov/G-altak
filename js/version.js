@@ -1,8 +1,11 @@
 // Har yangilanishda APP_VERSION oshiriladi: eski versiyadagi o'yinchilar ilovadan chiqariladi,
 // /api/broadcast esa botdan hammaga NEWS matnini yuboradi (har versiya uchun bir marta).
-export const APP_VERSION = "30";
-export const NEWS = `💬 G'altak haqida taklif yoki murojaatingiz bormi?
+export const APP_VERSION = "31";
+export const NEWS = `🌀 G'altak'da yangi o'yin — LABIRINT (3D)!
 
-O'yinlar bo'yicha fikr, taklif va muammolaringizni @yordamchi_begzod_bot orqali yozishingiz mumkin — hammasini o'qiyman.
+• Katta yashil labirintdan yo'l topib chiqing
+• 1 vs 1 poyga: ikkalangizga bir xil labirint, kim birinchi chiqsa — yutadi
+• Raqibingiz qayerdaligini va chiqishgacha qancha qolganini ko'rib turasiz
+• Yolg'iz rejim: o'rta, katta va ulkan labirint, eng tez vaqt rekordi
 
-Yangi Molekula o'yinini ham sinab ko'ring ⬡`;
+Do'stingizni chaqiring — kim tezroq chiqadi? 🏁`;

@@ -11,6 +11,7 @@ import { archMenu, createPrivate as newArch } from "./arch.js";
 import { bambukMenu, createPrivate as newBam } from "./bambuk.js";
 import { avatar, applyPing, addFriend, social, paintBadge, profileScreen, friendsScreen, chatsScreen } from "./social.js";
 import { xoMenu, createPrivate as newXo } from "./xo.js";
+import { labMenu, createPrivate as newLab } from "./lab.js";
 import { roomSeen } from "./room.js";
 
 setupTelegram();
@@ -96,8 +97,8 @@ function enter() {
 nav.askName = () => show(registerScreen(), false);
 
 // ---------- onlayn holat va takliflar ----------
-const GNAME = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O" };
-const GICON = { shashka: "⚫", soz: "🔤", gugurt: "🔥", kim: "🔢", shch: "🧮", chess: "♞", arch: "🏹", ww4: "⚔️", mol: "⬡", bambuk: "🐼", xo: "❌" };
+const GNAME = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O", lab: "Labirint" };
+const GICON = { shashka: "⚫", soz: "🔤", gugurt: "🔥", kim: "🔢", shch: "🧮", chess: "♞", arch: "🏹", ww4: "⚔️", mol: "⬡", bambuk: "🐼", xo: "❌", lab: "🌀" };
 let presence = null;
 const seenInv = new Set();
 function startPresence() {
@@ -178,7 +179,7 @@ function onlineScreen() {
 async function startInvite(h, name, game) {
   const timed = game === "soz" || game === "gugurt" || game === "mol", secs = timed ? gameSeconds(game) : 0;
   try {
-    const room = await ({ shashka: newShashka, soz: newSoz, gugurt: newGug, kim: newKim, shch: newShch, chess: newChess, arch: newArch, mol: newMol, bambuk: newBam, xo: newXo })[game](name);
+    const room = await ({ shashka: newShashka, soz: newSoz, gugurt: newGug, kim: newKim, shch: newShch, chess: newChess, arch: newArch, mol: newMol, bambuk: newBam, xo: newXo, lab: newLab })[game](name);
     const r = await api("invite", { h, game, room: room.id, seconds: secs });
     if (r.ok) { haptic("ok"); return; }
     toast(r.error === "offline" ? `${name} hozir onlayn emas` : r.error === "busy" ? `${name} hozir boshqa o'yinda — keyinroq chaqiring` : r.error === "blocked_by_me" ? `${name} bloklangan — avval «Do'stlar» bo'limidan blokdan chiqaring`
@@ -292,6 +293,11 @@ const menu = {
             <h2>X | O</h2><p>Krestik-nolik: 1, 3 yoki 5 raund, kompyuter yoki do'st bilan</p>
             <span class="art" aria-hidden="true">❌</span>
           </button>
+          <button class="game g-lab" data-go="lab" data-cat="logic">
+            <span class="tag">Yangi · 3D · 1 vs 1</span>
+            <h2>Labirint</h2><p>Katta 3D labirintdan yo'l topib, raqibdan oldin chiqing</p>
+            <span class="art" aria-hidden="true">🌀</span>
+          </button>
           <button class="game g-bam" data-go="bambuk" data-cat="skill">
             <span class="tag">Yangi · aniqlik · yolg'iz</span>
             <h2>Bambuk</h2><p>Chap yoki o'ngni bosib bambukni kesing — qoziqqa urilmang!</p>
@@ -334,6 +340,7 @@ const menu = {
         if (g === "kim") show(kimMenu());
         if (g === "shch") show(shchMenu());
         else if (g === "bambuk") show(bambukMenu());
+        else if (g === "lab") show(labMenu());
         if (g === "xo") show(xoMenu());
         if (g === "chess") show(chessMenu());
         if (g === "arch") show(archMenu());
