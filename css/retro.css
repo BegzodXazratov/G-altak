@@ -51,3 +51,20 @@
 
 .rt-head h1{font-size:17px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
 .rt-head{gap:2px}
+/* klassik tugmali boshqaruv (🎮 tugmasi bilan yoqiladi) */
+.rt-ctl{display:none;align-items:center;justify-content:space-between;margin:14px 18px 0;gap:10px}
+.rt-dev.pad .rt-ctl{display:flex}
+.rt-dev.pad .rt-fire[data-k="ok"]{display:none}
+.rt-ctl.noact,.rt-ctl.nopad{justify-content:center}
+.rt-dpad{position:relative;width:150px;height:150px;flex:none}
+.rt-dpad button,.rt-dpad i{position:absolute;width:50px;height:50px;background:linear-gradient(180deg,#3a3c66,#24254a);color:#cfd3ff;font-size:16px;border:0;box-shadow:0 5px 0 #0e0f22,inset 0 1px 0 #ffffff30;touch-action:none}
+.rt-dpad i{left:50px;top:50px;box-shadow:0 5px 0 #0e0f22}
+.rt-dpad .u{left:50px;top:0;border-radius:12px 12px 0 0}.rt-dpad .d{left:50px;top:100px;border-radius:0 0 12px 12px}
+.rt-dpad .l{left:0;top:50px;border-radius:12px 0 0 12px}.rt-dpad .r{left:100px;top:50px;border-radius:0 12px 12px 0}
+.rt-dpad button.on,.rt-a.on{transform:translateY(4px);box-shadow:0 1px 0 #0e0f22,inset 0 1px 0 #ffffff30}
+.rt-a{width:86px;height:86px;border-radius:50%;flex:none;border:0;color:#3a0f00;touch-action:none;display:grid;place-content:center;gap:1px;
+  background:radial-gradient(circle at 35% 30%,#ffb37a,#ff6a3d 55%,#c8401a);box-shadow:0 6px 0 #7a240a,0 10px 18px #0006,inset 0 2px 0 #ffffff55}
+.rt-a b{font-size:26px;line-height:1}.rt-a small{font-size:10.5px;font-weight:800;line-height:1.1;max-width:74px}
+.rt-a.lit{background:radial-gradient(circle at 35% 30%,#fff3a8,#ffd23f 55%,#c99a12);box-shadow:0 6px 0 #7a5c06,0 0 24px #ffd23f99,inset 0 2px 0 #ffffff77}
+@media (max-width:360px){.rt-dpad{transform:scale(.86);transform-origin:left center}.rt-a{width:72px;height:72px}}
+.rt-head .rt-ib{width:30px}

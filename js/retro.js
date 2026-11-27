@@ -9,6 +9,7 @@ import { makeStage2D } from "./retro2d.js";
 export const RETRO_SOON = [];
 const bestOf = id => +load("retro-best-" + id) || 0;
 const soundOn = () => load("retro-sound") !== "0";
+const padMode = () => load("retro-ctl") === "pad"; // boshqaruv: "touch" — ekranda surish, "pad" — klassik tugmalar
 
 // ---------- ovoz: eski telefon "pip"lari (WebAudio, fayl kerak emas) ----------
 let AC = null;
@@ -56,7 +57,8 @@ export function retroGame(id, opt = {}) {
     if (!stage) return;
     const box = q(".rt-screen"), maxW = q(".rt-dev").clientWidth || 360;
     const top = box.getBoundingClientRect().top + (window.scrollY || 0);
-    const maxH = Math.max(280, (window.innerHeight || 700) - top - 14);
+    const ctl = q(".rt-dev").classList.contains("pad") ? (q(".rt-ctl")?.offsetHeight || 0) + 12 : 0;
+    const maxH = Math.max(240, (window.innerHeight || 700) - top - 14 - ctl);
     let w = maxW, h = maxH;
     if (!meta.stage?.fill) {
       const ar = meta.stage.aspect || (meta.flat || meta.stage.vertical ? g.W / g.H : Math.min(1.1, (g.W + 1) / (g.H * .9 + 1)));
@@ -82,10 +84,9 @@ export function retroGame(id, opt = {}) {
     }
   }
   function paintAction() {
-    const a = q(".rt-fire[data-k=\"ok\"]"); if (!a || !g.action) return;
+    if (!g.action) return;
     const txt = `<b>${g.action.icon}</b><small>${esc(g.action.label)}</small>`;
-    if (a.dataset.h !== txt) { a.innerHTML = txt; a.dataset.h = txt; }
-    a.classList.toggle("lit", !!g.action.on);
+    root.querySelectorAll('.rt-fire[data-k="ok"], .rt-a[data-k="ok"]').forEach(a => { if (a.dataset.h !== txt) { a.innerHTML = txt; a.dataset.h = txt; } a.classList.toggle("lit", !!g.action.on); });
   }
   function startGame(m = mode) {
     if (online && state === "over") return;
@@ -179,6 +180,10 @@ export function retroGame(id, opt = {}) {
     });
     q("[data-pause]").onclick = () => (state === "pause" ? pause(false) : pause(true));
     q("[data-snd]").onclick = () => { save("retro-sound", soundOn() ? "0" : "1"); q("[data-snd]").textContent = soundOn() ? "🔊" : "🔇"; };
+    q("[data-ctl]").onclick = () => { // sensor ⇄ tugmalar
+      save("retro-ctl", padMode() ? "touch" : "pad"); q(".rt-dev").classList.toggle("pad", padMode());
+      q("[data-ctl]").textContent = padMode() ? "👆" : "🎮"; toast(padMode() ? "🎮 Tugmali boshqaruv" : "👆 Sensorli boshqaruv: ekranda suring"); size();
+    };
     // ---- sensorli boshqaruv: Labirintdagidek — barmoqni ekranning istalgan joyiga qo'yib suring ----
     const scr = q(".rt-screen"), fingers = new Map(), sticks = { 1: null, 2: null }, R0 = 46;
     const knobs = { 1: q(".rt-joy.j1"), 2: q(".rt-joy.j2") };
@@ -250,13 +255,19 @@ export function retroGame(id, opt = {}) {
       alive = true;
       g = meta.make(R); if (online) delete g.modes; g.init();
       app().innerHTML = header(online ? `${meta.icon} ${meta.name} · bellashuv` : `${meta.icon} ${meta.name}`,
-        `<span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span><button class="rt-ib" data-pause aria-label="Pauza">⏸</button><button class="rt-ib" data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button>`) + `
-        <div class="rt-dev">
+        `<span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span><button class="rt-ib" data-pause aria-label="Pauza">⏸</button><button class="rt-ib" data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button><button class="rt-ib" data-ctl aria-label="Boshqaruv turi">${padMode() ? "👆" : "🎮"}</button>`) + `
+        <div class="rt-dev${padMode() ? " pad" : ""}">
           <div class="rt-screen"><canvas></canvas><div class="rt-info"></div><div class="rt-banner"></div>
             <div class="rt-joy j1"><i></i></div><div class="rt-joy j2"><i></i></div>
             ${g.action ? `<button class="rt-fire" data-k="ok" aria-label="${esc(g.action.label)}"></button>` : ""}
             ${g.action && g.modes?.some(m => m.id === "duo") && !g.nopad ? `<button class="rt-fire p2" data-k="ok2"><b>${g.action.icon}</b><small>${esc(g.action.label)}</small></button>` : ""}
             <div class="rt-msg on"><b>${meta.icon} ${esc(meta.name)}</b><span>${esc(g.hint)}</span>${modeButtons()}</div></div>
+          <div class="rt-ctl ${g.nopad ? "nopad" : ""} ${g.action ? "" : "noact"}">
+            ${g.nopad ? "" : `<div class="rt-dpad">
+              <button data-k="u" class="u" aria-label="Yuqoriga">▲</button><button data-k="l" class="l" aria-label="Chapga">◀</button>
+              <i></i><button data-k="r" class="r" aria-label="O'ngga">▶</button><button data-k="d" class="d" aria-label="Pastga">▼</button></div>`}
+            ${g.action ? `<button class="rt-a" data-k="ok" aria-label="${esc(g.action.label)}"></button>` : ""}
+          </div>
         </div>`;
       bindBack(); root = app();
       root.querySelector(".top")?.classList.add("rt-head");
