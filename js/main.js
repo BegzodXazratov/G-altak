@@ -12,6 +12,7 @@ import { bambukMenu, createPrivate as newBam } from "./bambuk.js";
 import { avatar, applyPing, addFriend, social, paintBadge, profileScreen, friendsScreen, chatsScreen } from "./social.js";
 import { xoMenu, createPrivate as newXo } from "./xo.js";
 import { labMenu, createPrivate as newLab } from "./lab.js";
+import { retroSection, retroGame, retroTop } from "./retro.js";
 import { roomSeen } from "./room.js";
 
 setupTelegram();
@@ -329,8 +330,11 @@ const menu = {
             <span class="art" aria-hidden="true">🔥</span>
           </button>
         </div>
+        ${retroSection()}
         <button class="invite" data-invite><span>📨</span><span><b>Do'stlarni chaqiring</b><small>Birga o'ynash qiziqroq — havolani yuboring</small></span><i>→</i></button>
         <footer class="foot">G'altak · o'ynang, yuting, chempion bo'ling 👑</footer>`;
+      app().querySelectorAll("[data-retro]").forEach(b => b.onclick = () => show(retroGame(b.dataset.retro)));
+      app().querySelector("[data-retro-top]")?.addEventListener("click", () => show(retroTop("snake")));
       app().querySelectorAll("[data-go]").forEach(b => b.onclick = () => {
         const g = b.dataset.go;
         if (g === "shashka") show(shashkaMenu());

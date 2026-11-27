@@ -1,11 +1,12 @@
 // Har yangilanishda APP_VERSION oshiriladi: eski versiyadagi o'yinchilar ilovadan chiqariladi,
 // /api/broadcast esa botdan hammaga NEWS matnini yuboradi (har versiya uchun bir marta).
-export const APP_VERSION = "31";
-export const NEWS = `🌀 G'altak'da yangi o'yin — LABIRINT (3D)!
+export const APP_VERSION = "32";
+export const NEWS = `🕹 G'altak'da yangi bo'lim — RETRO O'YINLAR!
 
-• Katta yashil labirintdan yo'l topib chiqing
-• 1 vs 1 poyga: ikkalangizga bir xil labirint, kim birinchi chiqsa — yutadi
-• Raqibingiz qayerdaligini va chiqishgacha qancha qolganini ko'rib turasiz
-• Yolg'iz rejim: o'rta, katta va ulkan labirint, eng tez vaqt rekordi
+Eski telefondagi sevimli o'yinlar, endi zamonaviy 3D ko'rinishda:
+🐍 Ilon — olma yeng, bonus qo'ng'izni tuting
+⬇️ Pastga tush — koptokni tikonlardan olib qoching
+🧱 Bloklar — qatorlarni to'ldirib o'chiring
 
-Do'stingizni chaqiring — kim tezroq chiqadi? 🏁`;
+Har o'yinda umumiy rekordlar jadvali bor — kim eng ko'p ball yig'adi? 🏆
+Tez orada: Koptok, Kosmik hujum, Poyga…`;
