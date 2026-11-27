@@ -106,13 +106,12 @@ export function retroGame(id, opt = {}) {
     if (online) return `<em>▶ Boshlash uchun bosing</em><small>Raqib bilan aynan bir xil o'yin — kim ko'p ball yig'sa yutadi</small>`;
     const modes = g.modes || [{ id: "solo", label: "▶ Yolg'iz o'ynash" }];
     return `<div class="rt-modes">${modes.map(m => `<button data-mode="${m.id}">${esc(m.label)}</button>`).join("")}
-      ${id === "tank" ? `<button data-party="create">🌐 Online jang: do'stlar bilan (2–4)</button><button data-party="quick">⚡ Tasodifiy online jang</button>`
-        : `<button data-duel="create">👥 Do'st bilan bellashuv</button><button data-duel="match">⚡ Tasodifiy raqib bilan</button>`}</div>`;
+      ${["tank", "rally", "bounce2", "diamond"].includes(id) ? `<button data-party="create">👥 Do'stlar bilan birga (2–4 kishi)</button><button data-party="quick">⚡ Tasodifiy raqiblar bilan</button>` : ""}</div>`;
   }
   function bindModes() {
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = e => { e.stopPropagation(); startGame(b.dataset.mode); });
     root.querySelectorAll("[data-duel]").forEach(b => b.onclick = e => { e.stopPropagation(); duel(id, b.dataset.duel); });
-    root.querySelectorAll("[data-party]").forEach(b => b.onclick = e => { e.stopPropagation(); import("./tankparty.js").then(m => b.dataset.party === "quick" ? m.tkQuick() : m.tkCreate()); });
+    root.querySelectorAll("[data-party]").forEach(b => b.onclick = e => { e.stopPropagation(); import("./party.js").then(m => b.dataset.party === "quick" ? m.partyQuick(id) : m.partyCreate(id)); });
   }
   function pause(on) {
     if (opt.party) return; // online jangda pauza yo'q
@@ -124,7 +123,7 @@ export function retroGame(id, opt = {}) {
     if (online) return duelOver();
     if (opt.party) {
       msg(`${g.finalHtml || "<b>Jang tugadi</b>"}<div class="rt-mbtn"><button data-again>🔁 Yangi jang</button><button data-menu>Menyu</button></div>`);
-      q("[data-again]").onclick = e => { e.stopPropagation(); import("./tankparty.js").then(m => m.tkCreate()); };
+      q("[data-again]").onclick = e => { e.stopPropagation(); opt.party.again?.(); };
       q("[data-menu]").onclick = e => { e.stopPropagation(); home(); };
       return;
     }
@@ -281,7 +280,7 @@ export function retroGame(id, opt = {}) {
     render() {
       alive = true;
       g = opt.party ? opt.party.make(R) : meta.make(R); if (online) delete g.modes; g.init();
-      app().innerHTML = header(opt.party ? "🪖 Tank jangi" : online ? `${meta.icon} ${meta.name} · bellashuv` : `${meta.icon} ${meta.name}`,
+      app().innerHTML = header(opt.party ? `${meta.icon} ${meta.name} · birga` : online ? `${meta.icon} ${meta.name} · bellashuv` : `${meta.icon} ${meta.name}`,
         `<span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span><button class="rt-ib" data-pause aria-label="Pauza">⏸</button><button class="rt-ib" data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button><button class="rt-ib" data-ctl aria-label="Boshqaruv turi">${padMode() ? "👆" : "🎮"}</button>`) + `
         <div class="rt-dev${padMode() ? " pad" : ""}">
           <div class="rt-screen"><canvas></canvas><div class="rt-info"></div><div class="rt-banner"></div>

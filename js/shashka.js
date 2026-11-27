@@ -67,7 +67,7 @@ function waitingScreen(room, matching, invited = "") {
 
 export async function joinRoom(code) {
   markJoining();
-  if (/^tk_/i.test(code)) { const m = await import("./tankparty.js"); return m.tkJoin(code.toLowerCase()); } // Tank: 2-4 kishilik jang
+  if (/^tk_/i.test(code)) { const m = await import("./party.js"); return m.partyJoin(code.toLowerCase()); } // Tank: 2-4 kishilik jang
   let r;
   try { r = await api("join", { id: code }); } catch (e) { return toast(e.message); }
   if (r.error === "not_found" || r.error === "gone") return toast("Bu o'yin endi mavjud emas — do'stingiz chiqib ketgan");

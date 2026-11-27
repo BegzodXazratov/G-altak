@@ -247,9 +247,9 @@ export default async function handler(req, res) {
         break;
       }
       // ---- Tank: 2-4 kishilik online jang (xona, raundlar, turnir jadvali) ----
-      case "tk_create": out = await rpc("g_tk_create", { p_player: id, p_name: name, p_rounds: Number(b.rounds) || 3, p_pub: false }); break;
+      case "tk_create": out = await rpc("g_tk_create2", { p_player: id, p_name: name, p_rounds: Number(b.rounds) || 3, p_pub: false, p_game: String(b.game || "tank") }); break;
       case "tk_join": out = await rpc("g_tk_join", { p_id: String(b.id || ""), p_player: id, p_name: name }); break;
-      case "tk_quick": out = await rpc("g_tk_quick", { p_player: id, p_name: name }); break;
+      case "tk_quick": out = await rpc("g_tk_quick2", { p_player: id, p_name: name, p_game: String(b.game || "tank") }); break;
       case "tk_start": out = await rpc("g_tk_start", { p_id: String(b.id || ""), p_player: id, p_rounds: Number(b.rounds) || 3 }); break;
       case "tk_leave": out = await rpc("g_tk_leave", { p_id: String(b.id || ""), p_player: id }); break;
       case "lab_pos": { // joylashuv — faqat raqib ekranida ko'rsatish uchun
