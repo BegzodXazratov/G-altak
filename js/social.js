@@ -112,7 +112,7 @@ export function friendsScreen(ctx = null) {
     if (alive && document.querySelector(".frs")) draw();
   }
   function drawCtx() {
-    const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", xo: "X | O" };
+    const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", xo: "X | O", retro: "Retro", tank: "Tank jangi", rally: "Poyga", diamond: "Diamond Rush", bounce2: "Koptok poygasi", lab: "Labirint", bambuk: "Bambuk" };
     app().innerHTML = header("🎮 Kimni chaqiramiz?") + `<div class="frs">
       <p class="small muted" style="margin:0 4px 10px">${esc(GN[ctx.game] || "O'yin")} uchun hozir onlayn turganlardan tanlang. <b>🤝 do'st</b> belgisi — sizning do'stingiz.</p>
       <h2 class="sect">Hozir onlayn${others ? ` · ${others.length}` : ""}</h2>
@@ -122,12 +122,12 @@ export function friendsScreen(ctx = null) {
         : `<div class="card center"><p style="margin:0">Hozir hech kim onlayn emas 😴</p><p class="small muted">Birozdan keyin qayta urinib ko'ring.</p></div>`}
     </div>`;
     bindBack();
-    app().querySelectorAll("[data-oinv]").forEach(b => b.onclick = () => { const p = others.find(x => x.h === b.dataset.oinv); nav.inviteGame?.(p.h, p.name, ctx.game, ctx.sub); });
+    app().querySelectorAll("[data-oinv]").forEach(b => b.onclick = () => { const p = others.find(x => x.h === b.dataset.oinv); nav.inviteGame?.(p.h, p.name, ctx.game, ctx.sub, ctx.party); });
   }
   function draw() {
     if (ctx) return drawCtx();
     const d = data;
-    const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", xo: "X | O" };
+    const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", xo: "X | O", retro: "Retro", tank: "Tank jangi", rally: "Poyga", diamond: "Diamond Rush", bounce2: "Koptok poygasi", lab: "Labirint", bambuk: "Bambuk" };
     app().innerHTML = header(ctx ? "🎮 Kimni chaqiramiz?" : "👥 Do'stlar") + `<div class="frs">
       ${ctx ? `<p class="small muted" style="margin:0 4px 10px">${esc(GN[ctx.game] || "O'yin")} uchun o'yinchini tanlang — do'stingizni yoki onlayn turgan istalgan kishini.</p>` : `<button class="btn" data-find>➕ Do'st qo'shish — onlayn o'yinchilar</button>`}
       ${d === null ? `<p class="muted">Yuklanmoqda…</p>` : ""}
@@ -158,9 +158,9 @@ export function friendsScreen(ctx = null) {
     app().querySelectorAll("[data-acc]").forEach(b => b.onclick = () => answer(b.dataset.acc, true));
     app().querySelectorAll("[data-dec]").forEach(b => b.onclick = () => answer(b.dataset.dec, false));
     app().querySelectorAll("[data-chat]").forEach(b => b.onclick = () => show(chatScreen(byH(b.dataset.chat))));
-    app().querySelectorAll("[data-inv]").forEach(b => b.onclick = () => ctx ? nav.inviteGame?.(b.dataset.inv, byH(b.dataset.inv).name, ctx.game, ctx.sub) : nav.pick?.(b.dataset.inv, byH(b.dataset.inv).name));
+    app().querySelectorAll("[data-inv]").forEach(b => b.onclick = () => ctx ? nav.inviteGame?.(b.dataset.inv, byH(b.dataset.inv).name, ctx.game, ctx.sub, ctx.party) : nav.pick?.(b.dataset.inv, byH(b.dataset.inv).name));
     app().querySelectorAll("[data-more]").forEach(b => b.onclick = () => personSheet(byH(b.dataset.more), load));
-    app().querySelectorAll("[data-oinv]").forEach(b => b.onclick = () => { const p = others.find(x => x.h === b.dataset.oinv); nav.inviteGame?.(p.h, p.name, ctx.game, ctx.sub); });
+    app().querySelectorAll("[data-oinv]").forEach(b => b.onclick = () => { const p = others.find(x => x.h === b.dataset.oinv); nav.inviteGame?.(p.h, p.name, ctx.game, ctx.sub, ctx.party); });
     app().querySelectorAll("[data-unb]").forEach(b => b.onclick = async () => {
       const p = d.blocked.find(x => x.h === b.dataset.unb);
       try { await api("unblock", { h: p.h }); haptic("ok"); toast(`${p.name} blokdan chiqarildi`); load(); } catch (e) { toast(e.message); }

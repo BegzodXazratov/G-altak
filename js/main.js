@@ -125,7 +125,7 @@ function invitePopup(inv) {
   const el = document.createElement("div");
   el.id = "invpop"; el.className = "invpop";
   el.innerHTML = `<div class="card"><div class="invic">${GICON[inv.game] || "🎮"}</div>
-    <p><b>${esc(inv.from_name)}</b> sizni <b>${GNAME[inv.game] || "o'yin"}</b>ga chaqirmoqda!</p>
+    <p><b>${esc(inv.from_name)}</b> sizni <b>${({ ...GNAME, retro: "Retro bellashuv", tank: "Tank jangi", rally: "Poyga", diamond: "Diamond Rush", bounce2: "Koptok poygasi" })[inv.game] || "o'yin"}</b>ga chaqirmoqda!</p>
     <div class="row"><button class="btn green" data-a="1">✅ Qabul qilish</button><button class="btn alt" data-a="0">Rad etish</button></div>
     ${inv.from_h ? `<button class="linkbtn" data-blk>🚫 Bloklash</button>` : ""}</div>`;
   document.body.appendChild(el);
@@ -178,7 +178,12 @@ function onlineScreen() {
   }
 }
 // tanlangan o'yin uchun do'stga taklif: xona ochiladi, taklif yuboriladi (o'yin qayta so'ralmaydi)
-async function startInvite(h, name, game, sub) {
+async function startInvite(h, name, game, sub, party) {
+  if (party) { // jonli xonaga (Tank, Poyga, Koptok, Diamond Rush) taklif — xona allaqachon ochiq
+    try { const r = await api("invite", { h, game, room: party }); if (r.ok) { haptic("ok"); toast(`✅ ${name} ga taklif yuborildi`); return back(); }
+      toast(r.error === "offline" ? `${name} hozir onlayn emas` : r.error === "busy" ? `${name} hozir boshqa o'yinda` : r.error === "wait" ? "Biroz kuting, keyin yana chaqiring" : "Taklif yuborilmadi"); } catch (e) { toast(e.message); }
+    return;
+  }
   const timed = game === "soz" || game === "gugurt" || game === "mol", secs = timed ? gameSeconds(game) : 0;
   try {
     const room = await ({ shashka: newShashka, soz: newSoz, gugurt: newGug, kim: newKim, shch: newShch, chess: newChess, arch: newArch, mol: newMol, bambuk: newBam, xo: newXo, lab: newLab,

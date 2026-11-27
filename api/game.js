@@ -79,10 +79,10 @@ export default async function handler(req, res) {
         out = await rpc("g_online", { p_id: id });
         break;
       case "invite": {
-        if (!GAMES.includes(b.game)) return res.status(400).json({ error: "game" });
+        if (!GAMES.includes(b.game) && !["tank", "rally", "diamond", "bounce2"].includes(b.game)) return res.status(400).json({ error: "game" });
         out = await rpc("g_invite", { p_from: id, p_to_h: String(b.h || ""), p_game: b.game, p_room: String(b.room || "") });
         if (out?.ok) {
-          const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O", lab: "Labirint", retro: "Retro bellashuv" };
+          const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O", lab: "Labirint", retro: "Retro bellashuv", tank: "Tank jangi", rally: "Poyga", diamond: "Diamond Rush", bounce2: "Koptok poygasi" };
           const url = `https://${req.headers.host}/?room=${encodeURIComponent(b.room)}`;
           const sent = await fetch(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/sendMessage`, {
             method: "POST", headers: { "Content-Type": "application/json" },

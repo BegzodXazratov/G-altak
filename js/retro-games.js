@@ -149,7 +149,7 @@ export const RETRO = {
   bounce2: { name: "Koptok", icon: "🔴", make: bounce2, about: "Sarguzasht: halqalardan o'tib, darvozaga yeting", flat: true, stage: { draw: drawBounce, fill: true } },
   diamond: { name: "Diamond Rush", icon: "💎", make: diamond, about: "Ma'baddagi olmoslar, toshlar va tuzoqlar", stage: { mod: "./diamond3d.js", fill: true } },
   rally: { name: "Poyga", icon: "🏎", make: rally, about: "Trassada 3 ta raqib bilan poyga", flat: true, stage: { draw: drawRally, fill: true } },
-  tank: { name: "Tank", icon: "🪖", make: tank, about: "Bosqichlar yoki do'st bilan 1 telefonda", flat: true, stage: { draw: drawTank } },
+  tank: { name: "Tank", icon: "🪖", make: tank, about: "Bosqichlar, 1 telefonda 2 kishi yoki onlayn jang", stage: { mod: "./tank3d.js", fill: true } },
   space: { name: "Kosmik hujum", icon: "🚀", make: space, about: "Dushman kemalarini uring", stage: { sky: "#03030c", floor: "#0b0b1f", ground: "#03030c", grid: false, tilt: 26 },
     pal: { ...P, 1: "#7fd8ff", 2: "#fff27a", 3: "#ff4d6d", 4: "#b46bff", 5: "#ff9a3d", 9: "#ffffff" } },
 };

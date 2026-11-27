@@ -61,7 +61,7 @@ export function makeNet(room0) {
   }
   net.step = st => {
     const now = performance.now();
-    if (rt.ok() && now - lastRt > 50) { lastRt = now; rt.send(mySlot, st); }
+    if (rt.ok() && now - lastRt > 75) { lastRt = now; rt.send(mySlot, st); } // ~13 marta/s
     if (now - lastDb > (rt.ok() ? 350 : 130)) { lastDb = now; db(st); }
   };
   net.fresh = slot => slot === mySlot || (net.peers[slot] && Date.now() - net.peers[slot].wall < 6000);
@@ -71,7 +71,7 @@ export function makeNet(room0) {
   // raqib pozitsiyasi ~120 ms orqadan, ikki snimka orasida silliq
   net.pos = slot => {
     const p = net.peers[slot]; if (!p?.snap.length) return null;
-    const sn = p.snap, t = performance.now() - (rt.ok() ? 120 : 240);
+    const sn = p.snap, t = performance.now() - (rt.ok() ? 170 : 260);
     let i = sn.length - 1; while (i > 0 && sn[i - 1].at > t) i--;
     const a = sn[Math.max(0, i - 1)], b = sn[i], f = b.at > a.at ? Math.max(0, Math.min(1, (t - a.at) / (b.at - a.at))) : 1;
     let da = (b.a ?? 0) - (a.a ?? 0); while (da > Math.PI) da -= 2 * Math.PI; while (da < -Math.PI) da += 2 * Math.PI;
@@ -106,12 +106,13 @@ export async function partyJoin(code) {
   } catch (e) { toast(e.message); }
 }
 function partyLobby(room) {
-  let timer, alive = true, rounds = room.rounds || 3, started = false;
+  let timer, alive = true, rounds = room.rounds || 3, started = false, keep = false;
   const G = PGAMES[room.game] || PGAMES.tank;
   const isHost = () => room.host === String(me()?.id ?? "");
   return {
     busy: true,
     render() {
+      alive = true; keep = false;
       const draw = () => {
         if (!alive) return;
         const slots = [0, 1, 2, 3].map(s => room.players.find(p => p.slot === s));
@@ -122,13 +123,15 @@ function partyLobby(room) {
             ${isHost() ? `<p class="small muted" style="margin:6px 0 0">Raundlar soni:</p><div class="seg">${[1, 3, 5, 7].map(n => `<button data-rd="${n}" aria-pressed="${rounds === n}">${n}</button>`).join("")}</div>
               <button class="btn" data-go ${room.players.length < 2 ? "disabled" : ""}>${room.players.length < 2 ? "Kamida 2 kishi kerak" : `▶ Boshlash (${room.players.length} kishi)`}</button>`
               : `<p class="center muted" style="margin:6px 0">Xona egasi boshlashini kuting…</p>`}
-            <button class="btn alt" data-share>📨 Do'stlarga havola yuborish</button>
+            <button class="btn" data-online style="background:var(--accent2,#3b82f6)">👥 Onlayn do'stni chaqirish</button>
+            <button class="btn alt" data-share>📨 Havola yuborish</button>
             <p class="small muted center" style="margin:0">Xona kodi: <b>${esc(room.id)}</b></p>
             <button class="btn alt" data-x style="opacity:.75">Chiqish</button>
           </div>`;
         bindBack();
         app().querySelectorAll("[data-rd]").forEach(b => b.onclick = () => { rounds = +b.dataset.rd; haptic("light"); draw(); });
         app().querySelector("[data-share]").onclick = () => shareInvite(room.id, G.share);
+        app().querySelector("[data-online]").onclick = () => { keep = true; import("./social.js").then(m => show(m.friendsScreen({ game: room.game, party: room.id }))); }; // xona yopilmaydi, taklifdan keyin shu yerga qaytamiz
         app().querySelector("[data-x]").onclick = () => back();
         const go = app().querySelector("[data-go]");
         if (go) go.onclick = async () => { try { const r = await api("tk_start", { id: room.id, rounds }); if (r?.error === "few") return toast("Kamida 2 kishi kerak"); if (r?.status === "playing") { started = true; show(partyGame({ ...r, me: room.me, game: room.game }), false); } } catch (e) { toast(e.message); } };
@@ -145,7 +148,7 @@ function partyLobby(room) {
         } catch (e) {}
       }, 1500);
     },
-    leave() { alive = false; clearInterval(timer); if (!started) api("tk_leave", { id: room.id }).catch(() => {}); },
+    leave() { alive = false; clearInterval(timer); if (!started && !keep) api("tk_leave", { id: room.id }).catch(() => {}); },
   };
 }
 // o'yin ekrani — retro.js (bir xil boshqaruv: sensor yoki tugmalar)

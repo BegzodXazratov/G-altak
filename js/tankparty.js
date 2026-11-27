@@ -119,10 +119,10 @@ export function makeParty(ctx) {
   g.tick = () => {
     t++; if (mine.cool) mine.cool--;
     if (++sendT >= (rt?.ok() ? 12 : 5)) { sendT = 0; sync(); } // tezkor kanal ishlasa — server kamroq so'raladi
-    if (rt?.ok() && ++wsT >= 2) { wsT = 0; rt.send(mySlot, myState()); }
+    if (rt?.ok() && ++wsT >= 3) { wsT = 0; rt.send(mySlot, myState()); } // ~13 marta/s: Supabase cheklovidan oshmaslik uchun (aks holda kanal qotadi)
     boom.forEach(b => b.t--); boom = boom.filter(b => b.t > 0);
     // boshqalarning tanklari silliq siljiydi
-    const rtNow = performance.now() - (rt?.ok() ? 110 : 230);
+    const rtNow = performance.now() - (rt?.ok() ? 170 : 280);
     for (const o of Object.values(others)) {
       // bufer bo'yicha interpolyatsiya: ikki snimka orasida silliq
       const sn = o.snap; let tx = o.x, ty = o.y;
