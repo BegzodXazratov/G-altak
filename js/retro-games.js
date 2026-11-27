@@ -1,94 +1,204 @@
-// Retro o'yinlar dvigatellari (DOM yo'q). Har bir o'yin: W×H piksellik LCD, rate — soniyasiga necha qadam,
-// tick() — bir qadam, key(k) — tugma bosildi (u/d/l/r/ok), held — bosib turilgan tugmalar, draw(px) — ekranga chizish.
-
-// ---------------- 3×5 raqamlar va belgilar ----------------
-const DIG = ["111101101101111", "010110010010111", "111001111100111", "111001111001111", "101101111001001",
-  "111100111001111", "111100111101111", "111001010010010", "111101111101111", "111101111001111"];
-export class Pix {
-  constructor(W, H) { this.W = W; this.H = H; this.b = new Uint8Array(W * H); }
-  clear() { this.b.fill(0); this.f = []; }
-  cube(x, y, v, w = 1, h = 1) { (this.f || (this.f = [])).push([x, y, v, w, h]); } // kasr koordinatali (silliq) kubik
-  set(x, y, v = 1) { x |= 0; y |= 0; if (x >= 0 && y >= 0 && x < this.W && y < this.H) this.b[y * this.W + x] = v; }
-  rect(x, y, w, h, v = 1) { for (let j = 0; j < h; j++) for (let i = 0; i < w; i++) this.set(x + i, y + j, v); }
-  box(x, y, w, h, v = 1) { for (let i = 0; i < w; i++) { this.set(x + i, y, v); this.set(x + i, y + h - 1, v); } for (let j = 0; j < h; j++) { this.set(x, y + j, v); this.set(x + w - 1, y + j, v); } }
-  bits(x, y, rows, v = 1) { rows.forEach((r, j) => [...r].forEach((c, i) => c === "1" && this.set(x + i, y + j, v))); }
-  num(n, x, y, right = false, v = 1) { // 3×5 raqamlar, oralig'i 1 piksel
-    const s = String(Math.max(0, Math.floor(n))), w = s.length * 4 - 1;
-    let cx = right ? x - w + 1 : x;
-    for (const ch of s) { const d = DIG[+ch]; for (let k = 0; k < 15; k++) if (d[k] === "1") this.set(cx + (k % 3), y + ((k / 3) | 0), v); cx += 4; }
-  }
-  heart(x, y, v = 6) { this.bits(x, y, ["01010", "11111", "11111", "01110", "00100"], v); }
-}
+// Retro o'yinlar dvigatellari (DOM yo'q). Har bir o'yin: W×H maydon (o'yin birligida), rate — soniyasiga necha qadam,
+// tick() — bir qadam, key(k) — tugma bosildi (u/d/l/r/ok), held — bosib turilgan tugmalar, aim — barmoq (0..1),
+// scene(S) — 3D sahnaga nimani qayerga qo'yish (js/retro3d.js), action — "A" tugmasi nima qilishi (yo'q bo'lsa — yashiriladi).
+const cl = (v, a, b) => Math.max(a, Math.min(b, v));
+const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+const steer = (g, x, w, W, sp) => g.aim != null ? x + cl(g.aim * W - w / 2 - x, -sp, sp) : x + (g.held.has("r") ? sp : 0) - (g.held.has("l") ? sp : 0);
 
 // ---------------- 🐍 ILON ----------------
-// Klassik ilon: olma yeb uzayadi, devor yoki o'ziga urilsa — tugaydi. Har 5 ta olmadan keyin vaqtinchalik "bonus" qo'ng'iz chiqadi.
 export function snake(R) {
-  const COLS = 20, ROWS = 24, W = COLS + 2, H = ROWS + 2, X0 = 1, Y0 = 1;
-  const g = { W, H, rate: 7, score: 0, over: false, held: new Set() };
+  const W = 16, H = 20;
+  const g = { W, H, rate: 7, score: 0, over: false, held: new Set(), action: null };
   let body, dir, queue, food, bonus, eaten, dying, grow;
-  const free = () => { for (;;) { const p = [R.rnd() * COLS | 0, R.rnd() * ROWS | 0]; if (!body.some(b => b[0] === p[0] && b[1] === p[1]) && !(bonus && (bonus.x === p[0] || bonus.x + 1 === p[0]) && bonus.y === p[1])) return p; } };
-  g.init = () => { body = [[6, 12], [5, 12], [4, 12], [3, 12]]; dir = [1, 0]; queue = []; eaten = 0; bonus = null; dying = 0; grow = 0; g.score = 0; g.rate = 7; g.over = false; food = free(); };
+  const free = () => { for (;;) { const p = [R.rnd() * W | 0, R.rnd() * H | 0]; if (!body.some(b => b[0] === p[0] && b[1] === p[1]) && !(bonus && bonus.x === p[0] && bonus.y === p[1])) return p; } };
+  g.init = () => { body = [[5, 10], [4, 10], [3, 10], [2, 10]]; dir = [1, 0]; queue = []; eaten = 0; bonus = null; dying = 0; grow = 0; g.score = 0; g.rate = 7; g.over = false; food = free(); };
   const DIRS = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] };
   g.key = k => {
     const d = DIRS[k]; if (!d || dying) return;
     const last = queue.length ? queue[queue.length - 1] : dir;
-    if (last[0] + d[0] === 0 && last[1] + d[1] === 0) return; // orqaga burilib bo'lmaydi
-    if (last[0] === d[0] && last[1] === d[1]) return;
+    if ((last[0] + d[0] === 0 && last[1] + d[1] === 0) || (last[0] === d[0] && last[1] === d[1])) return;
     if (queue.length < 2) queue.push(d);
   };
   g.tick = () => {
     if (dying) { if (--dying === 0) g.over = true; return; }
     if (queue.length) dir = queue.shift();
     const h = [body[0][0] + dir[0], body[0][1] + dir[1]];
-    const hitWall = h[0] < 0 || h[1] < 0 || h[0] >= COLS || h[1] >= ROWS;
-    const tailMoves = !grow;
-    const hitSelf = body.some((b, i) => (i < body.length - 1 || !tailMoves) && b[0] === h[0] && b[1] === h[1]);
-    if (hitWall || hitSelf) { dying = 14; R.beep("die"); R.buzz("error"); return; }
-    body.unshift(h);
-    if (grow) grow--; else body.pop();
+    const hitSelf = body.some((b, i) => (i < body.length - 1 || grow) && b[0] === h[0] && b[1] === h[1]);
+    if (h[0] < 0 || h[1] < 0 || h[0] >= W || h[1] >= H || hitSelf) { dying = 12; R.beep("die"); R.buzz("error"); return; }
+    body.unshift(h); if (grow) grow--; else body.pop();
     if (h[0] === food[0] && h[1] === food[1]) {
-      eaten++; grow += 1; g.score += 1 + Math.floor((g.rate - 7) / 2); g.rate = Math.min(15, 7 + eaten * 0.18);
-      R.beep("eat"); R.buzz("light");
+      eaten++; grow++; g.score += 1 + Math.floor((g.rate - 7) / 2); g.rate = Math.min(14, 7 + eaten * .18); R.beep("eat"); R.buzz("light");
       food = free();
-      if (eaten % 5 === 0 && !bonus) { const p = free(); bonus = { x: Math.min(p[0], COLS - 2), y: p[1], t: 40 }; R.beep("bonus"); }
+      if (eaten % 5 === 0 && !bonus) { const p = free(); bonus = { x: p[0], y: p[1], t: 40 }; R.beep("bonus"); }
     }
     if (bonus) {
-      if (h[1] === bonus.y && (h[0] === bonus.x || h[0] === bonus.x + 1)) { g.score += 5 + bonus.t; grow += 2; bonus = null; R.beep("bonus"); R.buzz("ok"); }
+      if (h[0] === bonus.x && h[1] === bonus.y) { g.score += 5 + bonus.t; grow += 2; bonus = null; R.beep("bonus"); R.buzz("ok"); }
       else if (--bonus.t <= 0) bonus = null;
     }
-  };
-  g.draw = px => {
-    px.clear();
-    px.box(0, 0, W, H, 7);
-    const blink = dying && (dying >> 1) % 2;
-    if (!blink) body.forEach(([x, y], i) => px.set(X0 + x, Y0 + y, i === 0 ? 2 : 1));
-    px.set(X0 + food[0], Y0 + food[1], 3);
-    if (bonus && (bonus.t > 10 || bonus.t % 2)) { px.set(X0 + bonus.x, Y0 + bonus.y, 4); px.set(X0 + bonus.x + 1, Y0 + bonus.y, 4); }
     g.info = bonus ? `🐞 Bonus: ${bonus.t}` : `🍎 ${eaten}`;
   };
-  g.hint = "2 4 6 8 yoki barmoqni surib yurgizing. Olmani yeng, devorga va o'zingizga urilmang. Har 5 olmadan keyin bonus qo'ng'iz chiqadi!";
+  const ROT = d => Math.atan2(-d[0], -d[1]); // bosh qayerga qarasa
+  g.scene = S => {
+    if (dying && (dying >> 1) % 2) return;
+    body.forEach(([x, y], i) => i === 0 ? S.add("head", x, y, 1, 1, 2, { rot: ROT(dir) }) : S.add("seg", x + .06, y + .06, .88, .88, i % 2 ? 1 : 3));
+    S.add("apple", food[0], food[1], 1, 1);
+    if (bonus && (bonus.t > 10 || bonus.t % 2)) S.add("bug", bonus.x, bonus.y, 1, 1, 4, { rot: S.t * 2 });
+  };
+  g.hint = "Yo'nalish tugmalari yoki barmoqni surib boshqaring. Olmani yeng, devorga va o'zingizga urilmang. Har 5 olmadan keyin oltin qo'ng'iz chiqadi — tez tuting!";
+  return g;
+}
+
+// ---------------- 🔴 KOPTOK ----------------
+// Koptok o'zi sakraydi. Barmoq bilan platformalarga yo'naltiring va iloji boricha balandga chiqing.
+export function bounce(R) {
+  const W = 12, H = 20, GR = .011, JUMP = -.41, BS = .9; // BS — koptok o'lchami
+  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), touch: "follow", action: null };
+  let b, vy, plats, cam, rings, bonus, topY;
+  function addPlat(y) {
+    const hard = Math.min(.28, -y / 1500), w = 2.6 + R.rnd() * 1.4;
+    const p = { x: R.rnd() * (W - w), y, w, spike: R.rnd() < hard, mv: R.rnd() < Math.min(.35, -y / 900) ? (R.rnd() < .5 ? -1 : 1) * .03 : 0 };
+    if (!p.spike && R.rnd() < .18) rings.push({ x: p.x + p.w / 2 - .4, y: y - 2.3 });
+    plats.push(p); topY = y;
+  }
+  g.init = () => {
+    plats = []; rings = []; cam = 0; vy = 0; bonus = 0; g.score = 0; g.over = false;
+    plats.push({ x: 0, y: H - .5, w: W, spike: false, mv: 0 }); topY = H - .5;
+    while (topY > -H) addPlat(topY - (3 + R.rnd() * 2));
+    b = { x: W / 2 - BS / 2, y: H - .5 - BS };
+  };
+  g.key = () => {};
+  g.tick = () => {
+    b.x = steer(g, b.x, BS, W, .2);
+    if (b.x < -BS) b.x = W - .01; if (b.x > W) b.x = -BS + .01; // chetdan chiqsa — narigi tomondan kiradi
+    plats.forEach(p => { if (p.mv) { p.x += p.mv; if (p.x < 0 || p.x + p.w > W) p.mv *= -1; } });
+    vy += GR;
+    const ny = b.y + vy;
+    // qo'nish: koptokning pastki chizig'i shu qadamda platforma ustidan o'tsa va ko'rinishda ustma-ust bo'lsa
+    if (vy > 0) {
+      let land = null;
+      for (const p of plats) if (b.y + BS <= p.y + .02 && ny + BS >= p.y && b.x + BS > p.x + .05 && b.x < p.x + p.w - .05 && (!land || p.y < land.y)) land = p;
+      if (land) {
+        if (land.spike) { R.beep("die"); R.buzz("error"); g.over = true; return; }
+        b.y = land.y - BS; vy = JUMP; R.beep("tap");
+      } else b.y = ny;
+    } else b.y = ny;
+    for (const r of rings) if (!r.got && Math.abs(r.x - b.x) < .85 && Math.abs(r.y - b.y) < .85) { r.got = 1; bonus += 5; R.beep("bonus"); R.buzz("ok"); }
+    if (b.y - cam < H * .42) cam = b.y - H * .42;
+    while (topY > cam - 4) addPlat(topY - (3 + R.rnd() * 2.2));
+    plats = plats.filter(p => p.y < cam + H + 2); rings = rings.filter(r => !r.got && r.y < cam + H + 2);
+    const m = Math.max(0, Math.round(H - .5 - BS - b.y));
+    g.score = Math.max(g.score, m + bonus);
+    if (b.y - cam > H + 1) { R.beep("die"); R.buzz("error"); g.over = true; }
+    g.info = `⬆️ ${m} m`;
+  };
+  g.scene = S => {
+    for (const p of plats) { const y = p.y - cam; if (y < -2 || y > H + 1) continue; S.add(p.spike ? "spikes" : "plat", p.x, y, p.w, .35, p.spike ? 5 : p.mv ? 4 : 1); }
+    for (const r of rings) S.add("coin", r.x, r.y - cam, .8, .8, 4);
+    const sq = vy < -.3 ? .12 : 0;
+    S.add("ball", b.x - BS * sq / 2, b.y - cam, BS * (1 - sq), BS * (1 + sq), 3);
+  };
+  g.hint = "Koptok o'zi sakraydi. Barmog'ingizni ekranda yurgizib uni platformalarga yo'naltiring. Tikonlarga tegmang, oltin tangalarni yig'ing!";
+  return g;
+}
+
+// ---------------- 🚀 KOSMIK HUJUM ----------------
+export function space(R) {
+  const W = 13, H = 20;
+  const g = { W, H, rate: 30, score: 0, over: false, held: new Set(), touch: "follow", action: { icon: "🔥", label: "Otish" } };
+  let x, shots, foes, bombs, stars, lives, t, inv, cool, boom;
+  g.init = () => { x = 5.5; shots = []; foes = []; bombs = []; lives = 3; t = 0; inv = 0; cool = 0; boom = []; g.score = 0; g.over = false;
+    stars = Array.from({ length: 50 }, () => ({ x: R.rnd() * W, y: R.rnd() * H, v: .05 + R.rnd() * .15 })); };
+  const fire = () => { if (cool > 0) return; shots.push({ x: x + .8, y: H - 3.2, w: .4, h: .8 }); cool = 7; R.beep("tap"); };
+  g.key = k => { if (k === "ok" || k === "u") { cool = Math.min(cool, 2); fire(); } };
+  g.tick = () => {
+    t++; if (inv) inv--; if (cool) cool--;
+    x = cl(steer(g, x, 2, W, .5), 0, W - 2);
+    if (t % 8 === 0) fire();
+    stars.forEach(s => { s.y += s.v; if (s.y > H) { s.y = 0; s.x = R.rnd() * W; } });
+    const every = Math.max(10, 32 - (t / 260 | 0));
+    if (t % every === 0) {
+      const big = R.rnd() < Math.min(.45, .12 + t / 4000);
+      foes.push(big ? { x: R.rnd() * (W - 1.6), y: -1.6, w: 1.6, h: 1.6, hp: 2, v: .07 + t / 60000, big: 1, zig: 0 }
+        : { x: R.rnd() * (W - 1.1), y: -1.1, w: 1.1, h: 1.1, hp: 1, v: .1 + t / 50000, zig: R.rnd() < .3 ? R.rnd() * 6 : 0 });
+    }
+    shots.forEach(s => s.y -= .75); shots = shots.filter(s => s.y > -1);
+    for (const f of foes) {
+      f.y += f.v; if (f.zig) f.x = cl(f.x + Math.sin((t + f.zig * 20) / 9) * .08, 0, W - f.w);
+      if (f.big && R.rnd() < .012) bombs.push({ x: f.x + .6, y: f.y + 1.4, w: .4, h: .4 });
+      for (const s of shots) if (!s.dead && hit(s, f)) { s.dead = 1; f.hp--; if (f.hp <= 0) { f.dead = 1; g.score += f.big ? 20 : 10; boom.push({ x: f.x + f.w / 2, y: f.y + f.h / 2, t: 14 }); R.beep("eat"); } }
+    }
+    shots = shots.filter(s => !s.dead);
+    bombs.forEach(b => b.y += .28); bombs = bombs.filter(b => b.y < H);
+    const me = { x: x + .2, y: H - 2.4, w: 1.6, h: 1.6 };
+    for (const o of [...foes, ...bombs]) if (!o.dead && !inv && hit(o, me)) { o.dead = 1; lives--; inv = 50; R.beep("die"); R.buzz("error"); boom.push({ x: x + 1, y: H - 1.5, t: 16 }); if (lives <= 0) g.over = true; }
+    foes = foes.filter(f => !f.dead && f.y < H); bombs = bombs.filter(b => !b.dead);
+    boom.forEach(b => b.t--); boom = boom.filter(b => b.t > 0);
+    g.info = "❤️ " + lives;
+  };
+  g.scene = S => {
+    stars.forEach(s => S.add("star", s.x, s.y, .1, .1, 9, { lift: .4 }));
+    shots.forEach(s => S.add("bullet", s.x, s.y, s.w, s.h, 2, { lift: .2 }));
+    bombs.forEach(b => S.add("bullet", b.x, b.y, b.w, b.h, 5, { lift: .2 }));
+    foes.forEach(f => S.add("ufo", f.x, f.y, f.w, f.h, f.big ? 4 : 3, { rot: S.t * (f.big ? 1 : 2) }));
+    boom.forEach(b => { const r = (16 - b.t) * .09; for (let k = 0; k < 8; k++) { const a = k / 8 * Math.PI * 2; S.add("spark", b.x + Math.cos(a) * r - .1, b.y + Math.sin(a) * r - .1, .2, .2, k % 2 ? 2 : 5); } });
+    if (!(inv && (inv >> 2) % 2)) S.add("ship", x, H - 2.6, 2, 2, 1, { rot: (g.aim != null ? cl(g.aim * W - 1 - x, -1, 1) : 0) * -.3 });
+  };
+  g.hint = "Barmog'ingizni ekranda yurgizing — kema ortidan boradi, o'q o'zi otiladi. Dushman o'qlaridan qoching!";
+  return g;
+}
+
+// ---------------- 🏎 POYGA ----------------
+export function race(R) {
+  const W = 9, H = 22;
+  const g = { W, H, rate: 40, score: 0, over: false, held: new Set(), touch: "halves", action: null };
+  let lane, px0, cars, off, sp, lives, t, crash, lastLane;
+  const LX = l => 1.05 + l * 2.35;
+  g.init = () => { lane = 1; px0 = LX(1); cars = []; off = 0; sp = .16; lives = 3; t = 0; crash = 0; lastLane = -1; g.score = 0; g.over = false; };
+  g.key = k => { if (crash) return; if (k === "l" && lane > 0) { lane--; R.beep("tap"); } if (k === "r" && lane < 2) { lane++; R.beep("tap"); } };
+  g.tick = () => {
+    t++;
+    if (crash) { if (--crash === 0) { cars = []; if (lives <= 0) g.over = true; } return; }
+    sp = Math.min(.55, .16 + t / 5200);
+    off = (off + sp) % 2;
+    px0 += cl(LX(lane) - px0, -.4, .4);
+    const top = cars.length ? Math.min(...cars.map(c => c.y)) : 99;
+    if (top > 6) {
+      let l = R.rnd() * 3 | 0; if (l === lastLane && R.rnd() < .5) l = (l + 1 + (R.rnd() * 2 | 0)) % 3;
+      cars.push({ l, y: -4, c: [3, 4, 6, 7][R.rnd() * 4 | 0] }); lastLane = l;
+      if (R.rnd() < Math.min(.35, t / 9000)) cars.push({ l: (l + 1 + (R.rnd() * 2 | 0)) % 3, y: -4, c: 4 });
+    }
+    for (const c of cars) { c.y += sp * .65; if (!c.passed && c.y > H) { c.passed = 1; g.score++; } }
+    cars = cars.filter(c => c.y < H + 1);
+    const me = { x: px0 + .15, y: H - 4.6, w: 1.6, h: 3.2 };
+    for (const c of cars) if (hit({ x: LX(c.l) + .15, y: c.y + .2, w: 1.6, h: 3.2 }, me)) { lives--; crash = 40; R.beep("die"); R.buzz("error"); R.shake?.(); break; }
+    g.info = `❤️ ${lives} · ${Math.round(sp * 400)} km/s`;
+  };
+  g.scene = S => {
+    for (let y = -2; y < H + 2; y += 2) { S.add("rail", -.05, y + off, .5, .9, y % 4 === 0 ? 5 : 8); S.add("rail", W - .45, y + off, .5, .9, y % 4 === 0 ? 5 : 8); }
+    for (let y = -2; y < H + 2; y += 2.4) { S.add("stripe", 3.1, y + (off * 1.2) % 2.4, .2, 1.2, 9); S.add("stripe", 5.45, y + (off * 1.2) % 2.4, .2, 1.2, 9); }
+    for (let y = -4; y < H + 4; y += 4) { S.add("tree", -2.2, y + off * 2 % 4, 1.4, 1.4); S.add("tree", W + .8, y + 2 + off * 2 % 4, 1.4, 1.4); }
+    for (const c of cars) S.add("car", LX(c.l), c.y, 1.9, 3.6, c.c, { rot: Math.PI });
+    if (!(crash && (crash >> 2) % 2)) S.add("car", px0, H - 4.8, 1.9, 3.6, 1, { rot: (LX(lane) - px0) * -.25 });
+  };
+  g.hint = "Ekranning chap yoki o'ng tomonini bosing (yoki ◀ ▶) — mashina boshqa qatorga o'tadi. Qarshi mashinalarga urilmang!";
   return g;
 }
 
 // ---------------- 🧱 BLOKLAR ----------------
-// Tushayotgan bloklardan to'liq qator yig'ing. Qator to'lsa — o'chadi va ball beradi.
 const SHAPES = {
   I: [[0, 1], [1, 1], [2, 1], [3, 1]], O: [[1, 0], [2, 0], [1, 1], [2, 1]], T: [[1, 0], [0, 1], [1, 1], [2, 1]],
   S: [[1, 0], [2, 0], [0, 1], [1, 1]], Z: [[0, 0], [1, 0], [1, 1], [2, 1]], J: [[0, 0], [0, 1], [1, 1], [2, 1]], L: [[2, 0], [0, 1], [1, 1], [2, 1]],
 };
 export function blocks(R) {
-  const COLS = 10, ROWS = 20, W = COLS + 7, H = ROWS + 2, X0 = 1, Y0 = 1;
-  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), repeat: ["l", "r", "d"] };
+  const COLS = 10, ROWS = 20, W = COLS + 6, H = ROWS;
+  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), repeat: ["l", "r", "d"], action: { icon: "⟳", label: "Aylantir" } };
   const COL = { I: 11, O: 12, T: 13, S: 14, Z: 15, J: 16, L: 17 };
-  let grid, cur, next, bag, fall, lines, level, flash, dropT;
+  let grid, cur, next, bag, fall, lines, level, flash;
   const take = () => { if (!bag.length) { bag = Object.keys(SHAPES); for (let i = bag.length - 1; i > 0; i--) { const j = R.rnd() * (i + 1) | 0; [bag[i], bag[j]] = [bag[j], bag[i]]; } } return bag.pop(); };
   const cells = p => p.c.map(([x, y]) => [p.x + x, p.y + y]);
   const fits = p => cells(p).every(([x, y]) => x >= 0 && x < COLS && y < ROWS && (y < 0 || !grid[y * COLS + x]));
-  function spawn() {
-    cur = { k: next, c: SHAPES[next].map(a => [...a]), x: 3, y: -1 }; next = take();
-    if (!fits(cur)) { g.over = true; R.beep("die"); R.buzz("error"); }
-  }
-  g.init = () => { grid = new Uint8Array(COLS * ROWS); bag = []; next = take(); lines = 0; level = 1; flash = null; fall = 0; dropT = 0; g.score = 0; g.over = false; spawn(); };
+  function spawn() { cur = { k: next, c: SHAPES[next].map(a => [...a]), x: 3, y: -1 }; next = take(); if (!fits(cur)) { g.over = true; R.beep("die"); R.buzz("error"); } }
+  g.init = () => { grid = new Uint8Array(COLS * ROWS); bag = []; next = take(); lines = 0; level = 1; flash = null; fall = 0; g.score = 0; g.over = false; spawn(); };
   function rotate() {
     if (cur.k === "O") return;
     const n = cur.k === "I" ? 4 : 3, rc = cur.c.map(([x, y]) => [n - 1 - y, x]);
@@ -97,14 +207,12 @@ export function blocks(R) {
   function lock() {
     for (const [x, y] of cells(cur)) { if (y < 0) { g.over = true; R.beep("die"); return; } grid[y * COLS + x] = COL[cur.k]; }
     const full = []; for (let y = 0; y < ROWS; y++) { let f = true; for (let x = 0; x < COLS; x++) if (!grid[y * COLS + x]) { f = false; break; } if (f) full.push(y); }
-    if (full.length) { flash = { rows: full, t: 18 }; R.beep(full.length >= 4 ? "bonus" : "eat"); R.buzz("ok"); }
-    else { R.beep("tap"); spawn(); }
+    if (full.length) { flash = { rows: full, t: 18 }; R.beep(full.length >= 4 ? "bonus" : "eat"); R.buzz("ok"); } else { R.beep("tap"); spawn(); }
   }
   function clearRows() {
     const rows = flash.rows; flash = null;
     for (const y of rows) { grid.copyWithin(COLS, 0, y * COLS); grid.fill(0, 0, COLS); }
-    lines += rows.length; g.score += [0, 10, 30, 50, 80][rows.length] * level; level = 1 + Math.floor(lines / 8);
-    spawn();
+    lines += rows.length; g.score += [0, 10, 30, 50, 80][rows.length] * level; level = 1 + Math.floor(lines / 8); spawn();
   }
   g.key = k => {
     if (g.over || flash) return;
@@ -115,249 +223,233 @@ export function blocks(R) {
   g.tick = () => {
     if (g.over) return;
     if (flash) { if (--flash.t <= 0) clearRows(); return; }
-    if (++fall >= Math.max(5, 42 - level * 4)) {
-      fall = 0;
-      const t = { ...cur, y: cur.y + 1 };
-      if (fits(t)) cur = t; else lock();
-    }
-  };
-  g.draw = px => {
-    px.clear();
-    px.box(0, 0, COLS + 2, H, 7);
-    const blink = flash && (flash.t >> 2) % 2;
-    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) {
-      if (!grid[y * COLS + x] || (blink && flash.rows.includes(y))) continue;
-      px.set(X0 + x, Y0 + y, grid[y * COLS + x]);
-    }
-    if (!flash) {
-      // tushadigan joy soyasi (nuqtalar)
-      let gh = { ...cur }; while (fits({ ...gh, y: gh.y + 1 })) gh = { ...gh, y: gh.y + 1 };
-      for (const [x, y] of cells(gh)) if (y >= 0) px.set(X0 + x, Y0 + y, 9);
-      for (const [x, y] of cells(cur)) if (y >= 0) px.set(X0 + x, Y0 + y, COL[cur.k]);
-    }
-    // keyingi shakl
-    SHAPES[next].forEach(([x, y]) => px.set(COLS + 3 + x, 2 + y, COL[next]));
+    if (++fall >= Math.max(5, 42 - level * 4)) { fall = 0; const t = { ...cur, y: cur.y + 1 }; if (fits(t)) cur = t; else lock(); }
     g.info = `Qator ${lines} · Daraja ${level}`;
   };
-  g.hint = "4 / 6 — yonga, 2 yoki 5 — aylantirish, 8 — tezroq tushirish. Barmoq bilan: surib yurgizing, bosib aylantiring.";
+  g.scene = S => {
+    const blink = flash && (flash.t >> 2) % 2;
+    for (let y = 0; y < ROWS; y++) for (let x = 0; x < COLS; x++) { const v = grid[y * COLS + x]; if (v && !(blink && flash.rows.includes(y))) S.add("box", x, y, 1, 1, v); }
+    if (!flash) {
+      let gh = { ...cur }; while (fits({ ...gh, y: gh.y + 1 })) gh = { ...gh, y: gh.y + 1 };
+      for (const [x, y] of cells(gh)) if (y >= 0) S.add("glass", x, y, 1, 1, COL[cur.k], { hgt: .85 });
+      for (const [x, y] of cells(cur)) if (y >= 0) S.add("box", x, y, 1, 1, COL[cur.k], { hgt: 1.15 });
+    }
+    for (let y = 0; y < ROWS; y++) S.add("tile", COLS + .2, y, .6, 1, 7);
+    SHAPES[next].forEach(([x, y]) => S.add("box", COLS + 1.3 + x * .9, 1.5 + y * .9, .85, .85, COL[next]));
+  };
+  g.hint = "◀ ▶ — yonga, ⟳ — aylantirish, ▼ — tezroq tushirish. Barmoq bilan: surib yurgizing, bosib aylantiring.";
   return g;
 }
 
-const cl = (v, a, b) => Math.max(a, Math.min(b, v));
-const hit = (a, b) => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
-// barmoq bilan boshqariladigan o'yinlarda: g.aim (0..1) — barmoq ekranning qayerida
-const steer = (g, x, w, W, sp) => {
-  if (g.aim != null) return x + cl(g.aim * W - w / 2 - x, -sp, sp);
-  return x + (g.held.has("r") ? sp : 0) - (g.held.has("l") ? sp : 0);
-};
-
-// ---------------- 🚀 KOSMIK HUJUM ----------------
-// Kema pastda, o'q o'zi otiladi. Dushman kemalarini uring, ularning o'qlaridan qoching. 3 ta jon.
-export function space(R) {
-  const W = 15, H = 24;
-  const g = { W, H, rate: 30, score: 0, over: false, held: new Set(), touch: "follow" };
-  let x, shots, foes, bombs, stars, lives, t, inv, cool, boom;
-  g.init = () => { x = 6; shots = []; foes = []; bombs = []; lives = 3; t = 0; inv = 0; cool = 0; boom = []; g.score = 0; g.over = false;
-    stars = Array.from({ length: 22 }, () => ({ x: R.rnd() * W, y: R.rnd() * H, v: .05 + R.rnd() * .12 })); };
-  const fire = () => { if (cool > 0) return; shots.push({ x: x + 1, y: H - 4, w: 1, h: 1 }); cool = 7; R.beep("tap"); };
-  g.key = k => { if (k === "ok" || k === "u") { cool = Math.min(cool, 2); fire(); } };
-  g.tick = () => {
-    t++; if (inv) inv--; if (cool) cool--;
-    x = cl(steer(g, x, 3, W, .5), 0, W - 3);
-    if (t % 8 === 0) fire();
-    stars.forEach(s => { s.y += s.v; if (s.y > H) { s.y = 0; s.x = R.rnd() * W; } });
-    const every = Math.max(10, 34 - (t / 260 | 0));
-    if (t % every === 0) {
-      const big = R.rnd() < Math.min(.45, .12 + t / 4000);
-      foes.push(big ? { x: R.rnd() * (W - 2) | 0, y: -1, w: 2, h: 1, hp: 2, v: .07 + t / 60000, big: 1, zig: 0 }
-        : { x: R.rnd() * (W - 1) | 0, y: -1, w: 1, h: 1, hp: 1, v: .1 + t / 50000, zig: R.rnd() < .3 ? R.rnd() * 6 : 0 });
-    }
-    shots.forEach(s => s.y -= .75); shots = shots.filter(s => s.y > -1);
-    for (const f of foes) {
-      f.y += f.v; if (f.zig) f.x = cl(f.x + Math.sin((t + f.zig * 20) / 9) * .08, 0, W - f.w);
-      if (f.big && R.rnd() < .012) bombs.push({ x: f.x + .5, y: f.y + 1, w: 1, h: 1 });
-      for (const s of shots) if (!s.dead && hit(s, f)) { s.dead = 1; f.hp--; if (f.hp <= 0) { f.dead = 1; g.score += f.big ? 20 : 10; boom.push({ x: f.x, y: f.y, t: 8 }); R.beep("eat"); } }
-    }
-    shots = shots.filter(s => !s.dead);
-    bombs.forEach(b => b.y += .28); bombs = bombs.filter(b => b.y < H);
-    const me = { x, y: H - 3, w: 3, h: 2 };
-    for (const o of [...foes, ...bombs]) if (!o.dead && hit(o, me) && !inv) { o.dead = 1; lives--; inv = 50; R.beep("die"); R.buzz("error"); boom.push({ x, y: H - 3, t: 10 }); if (lives <= 0) g.over = true; }
-    foes = foes.filter(f => !f.dead && f.y < H); bombs = bombs.filter(b => !b.dead);
-    boom.forEach(b => b.t--); boom = boom.filter(b => b.t > 0);
-    g.info = "❤️ " + lives;
-  };
-  g.draw = px => {
-    px.clear();
-    stars.forEach(s => px.cube(s.x, s.y, 9, .35, .35));
-    shots.forEach(s => px.cube(s.x + .3, s.y, 2, .4, .8));
-    bombs.forEach(b => px.cube(b.x + .25, b.y, 5, .5, .5));
-    foes.forEach(f => f.big ? (px.cube(f.x, f.y, 4, 1, 1), px.cube(f.x + 1, f.y, 4, 1, 1), px.cube(f.x + .5, f.y + .8, 4, 1, .6)) : px.cube(f.x, f.y, 3));
-    boom.forEach(b => { const r = (10 - b.t) * .15; [[-r, 0], [r, 0], [0, -r], [0, r]].forEach(([dx, dy]) => px.cube(b.x + .3 + dx, b.y + .3 + dy, 4, .45, .45)); });
-    if (!(inv && (inv >> 2) % 2)) { px.cube(x + 1, H - 3, 1); px.cube(x, H - 2, 1); px.cube(x + 1, H - 2, 1); px.cube(x + 2, H - 2, 1); }
-  };
-  g.hint = "Barmog'ingizni ekranda yurgizing — kema ortidan boradi, o'q o'zi otiladi. Dushman o'qlaridan qoching!";
-  return g;
-}
-
-// ---------------- 🏎 POYGA ----------------
-// Uch qatorli yo'l. Qarshidan kelayotgan mashinalarni aylanib o'ting. Vaqt o'tgan sari tezlashadi.
-export function race(R) {
-  const W = 11, H = 22, CAR = [[1, 0], [0, 1], [1, 1], [2, 1], [1, 2], [0, 3], [2, 3]];
-  const g = { W, H, rate: 40, score: 0, over: false, held: new Set(), touch: "halves" };
-  let lane, px0, cars, off, sp, lives, t, crash, lastLane;
-  g.init = () => { lane = 1; px0 = 4; cars = []; off = 0; sp = .16; lives = 3; t = 0; crash = 0; lastLane = -1; g.score = 0; g.over = false; };
-  g.key = k => { if (crash) return; if (k === "l" && lane > 0) { lane--; R.beep("tap"); } if (k === "r" && lane < 2) { lane++; R.beep("tap"); } };
-  g.tick = () => {
-    t++;
-    if (crash) { if (--crash === 0) { cars = []; if (lives <= 0) g.over = true; } return; }
-    sp = Math.min(.55, .16 + t / 5200);
-    off = (off + sp) % 4;
-    px0 += cl(1 + lane * 3 - px0, -.45, .45);
-    const top = cars.length ? Math.min(...cars.map(c => c.y)) : 99;
-    if (top > 5.5) { // bir qator har doim bo'sh qoladi
-      let l = R.rnd() * 3 | 0; if (l === lastLane && R.rnd() < .5) l = (l + 1 + (R.rnd() * 2 | 0)) % 3;
-      cars.push({ l, y: -4, v: R.rnd() < .5 ? 3 : 4 }); lastLane = l;
-      if (R.rnd() < Math.min(.35, t / 9000)) { const l2 = (l + 1 + (R.rnd() * 2 | 0)) % 3; cars.push({ l: l2, y: -4, v: 4 }); }
-    }
-    for (const c of cars) { c.y += sp; if (!c.passed && c.y > H - 5 + 4) { c.passed = 1; g.score++; } }
-    cars = cars.filter(c => c.y < H + 1);
-    const me = { x: px0, y: H - 5, w: 3, h: 4 };
-    for (const c of cars) if (hit({ x: 1 + c.l * 3, y: c.y, w: 3, h: 4 }, me)) { lives--; crash = 40; R.beep("die"); R.buzz("error"); break; }
-    g.info = `❤️ ${lives} · ${Math.round(sp * 400)} km/s`;
-  };
-  g.draw = px => {
-    px.clear();
-    for (let y = -1; y < H + 1; y++) { const yy = y + off; if (((y % 4) + 4) % 4 !== 3) { px.cube(0, yy, 7); px.cube(W - 1, yy, 7); } }
-    for (let y = -1; y < H + 1; y += 3) { px.cube(3.8, y + off * .75 % 3, 9, .4, 1.4); px.cube(6.8, y + off * .75 % 3, 9, .4, 1.4); }
-    for (const c of cars) CAR.forEach(([dx, dy]) => px.cube(1 + c.l * 3 + dx, c.y + 3 - dy, c.v));
-    if (!(crash && (crash >> 2) % 2)) CAR.forEach(([dx, dy]) => px.cube(px0 + dx, H - 5 + dy, 1));
-  };
-  g.hint = "Ekranning chap yoki o'ng tomonini bosing (yoki ◀ ▶) — mashina boshqa qatorga o'tadi. Urilmang!";
-  return g;
-}
-
-// ---------------- 🧱 G'ISHT SINDIR ----------------
-// Raketka bilan to'pni qaytarib, g'ishtlarni sindiring. Hammasi sinsa — keyingi bosqich.
+// ---------------- 🏓 G'ISHT SINDIR ----------------
 export function breakout(R) {
-  const W = 14, H = 22, PW = 3.2;
-  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), touch: "follow" };
+  const W = 13, H = 20, PW = 2.8;
+  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), touch: "follow", action: { icon: "🚀", label: "Otish" } };
   let bricks, pad, ball, lives, level, stuck;
   function layout() {
-    bricks = new Map();
-    const pat = level % 3;
+    bricks = new Map(); const pat = level % 3;
     for (let y = 2; y < 8; y++) for (let x = 1; x < W - 1; x++) {
       if (pat === 1 && (x + y) % 4 === 0) continue;
-      if (pat === 2 && (x === 4 || x === 9) && y > 3) continue;
+      if (pat === 2 && (x === 4 || x === 8) && y > 3) continue;
       bricks.set(y * W + x, 11 + ((y - 2) % 6));
     }
   }
   const sp = () => .16 + level * .018;
-  function reset() { stuck = true; ball = { x: pad + PW / 2 - .5, y: H - 3, vx: 0, vy: 0 }; }
+  function reset() { stuck = true; ball = { x: pad + PW / 2 - .4, y: H - 2.8, vx: 0, vy: 0 }; }
   g.init = () => { lives = 3; level = 1; pad = W / 2 - PW / 2; g.score = 0; g.over = false; layout(); reset(); };
-  const launch = () => { if (!stuck) return; stuck = false; const a = -Math.PI / 2 + (R.rnd() - .5) * .8; ball.vx = Math.cos(a) * sp(); ball.vy = Math.sin(a) * sp(); R.beep("tap"); };
+  const launch = () => { if (!stuck) return; stuck = false; const a = -Math.PI / 2 + (R.rnd() < .5 ? -1 : 1) * (.3 + R.rnd() * .35); ball.vx = Math.cos(a) * sp(); ball.vy = Math.sin(a) * sp(); R.beep("tap"); };
   g.key = k => { if (k === "ok" || k === "u") launch(); };
+  g.tap = () => launch();
   const cell = (x, y) => { const cx = Math.floor(x), cy = Math.floor(y); if (cx <= 0 || cx >= W - 1 || cy <= 0) return "w"; return bricks.has(cy * W + cx) ? cy * W + cx : null; };
+  const BS = .8;
   function smash(k) { if (k === "w" || k == null) return; bricks.delete(k); g.score += 10 * level; R.beep("eat"); R.buzz("light"); }
   g.tick = () => {
     pad = cl(steer(g, pad, PW, W, .38), 1, W - 1 - PW);
-    if (stuck) { ball.x = pad + PW / 2 - .5; ball.y = H - 3; return; }
-    const steps = 2;
-    for (let i = 0; i < steps; i++) {
-      const nx = ball.x + ball.vx / steps, cx = cell(nx + (ball.vx > 0 ? .9 : .1), ball.y + .5);
+    if (stuck) { ball.x = pad + PW / 2 - BS / 2; ball.y = H - 2.8; return; }
+    for (let i = 0; i < 2; i++) {
+      const nx = ball.x + ball.vx / 2, cx = cell(nx + (ball.vx > 0 ? BS : 0), ball.y + BS / 2);
       if (cx != null) { smash(cx); ball.vx *= -1; } else ball.x = nx;
-      const ny = ball.y + ball.vy / steps, cy = cell(ball.x + .5, ny + (ball.vy > 0 ? .9 : .1));
+      const ny = ball.y + ball.vy / 2, cy = cell(ball.x + BS / 2, ny + (ball.vy > 0 ? BS : 0));
       if (cy != null) { smash(cy); ball.vy *= -1; } else ball.y = ny;
     }
-    if (ball.vy > 0 && ball.y + 1 >= H - 2 && ball.y + 1 <= H - 1.4 && ball.x + 1 > pad && ball.x < pad + PW) {
-      const rel = cl((ball.x + .5 - pad) / PW, 0, 1), v = sp();
-      let dev = (rel - .5) * 2.2 + (R.rnd() - .5) * .12;            // tik ketib qolmasin: kamida ~16° og'ish
-      if (Math.abs(dev) < .28) dev = (dev < 0 || (dev === 0 && R.rnd() < .5) ? -1 : 1) * .28;
-      const a = -Math.PI / 2 + dev;
-      ball.vx = Math.cos(a) * v; ball.vy = -Math.abs(Math.sin(a) * v); ball.y = H - 3; R.beep("tap");
+    if (ball.vy > 0 && ball.y + BS >= H - 2 && ball.y + BS <= H - 1.3 && ball.x + BS > pad && ball.x < pad + PW) {
+      const rel = cl((ball.x + BS / 2 - pad) / PW, 0, 1), v = sp();
+      let dev = (rel - .5) * 2.2 + (R.rnd() - .5) * .12;
+      if (Math.abs(dev) < .28) dev = (dev < 0 ? -1 : 1) * .28;
+      const a = -Math.PI / 2 + dev; ball.vx = Math.cos(a) * v; ball.vy = -Math.abs(Math.sin(a) * v); ball.y = H - 2 - BS; R.beep("tap");
     }
     if (ball.y > H) { lives--; R.beep("die"); R.buzz("error"); if (lives <= 0) { g.over = true; return; } reset(); }
     if (!bricks.size) { level++; R.beep("bonus"); R.buzz("ok"); layout(); reset(); }
     g.info = `❤️ ${lives} · Bosqich ${level}`;
   };
-  g.draw = px => {
-    px.clear();
-    for (let x = 0; x < W; x++) px.set(x, 0, 7);
-    for (let y = 0; y < H; y++) { px.set(0, y, 7); px.set(W - 1, y, 7); }
-    bricks.forEach((v, k) => px.set(k % W, (k / W) | 0, v));
-    px.cube(pad, H - 2, 1, PW, .7);
-    px.cube(ball.x + .1, ball.y + .1, 2, .8, .8);
+  g.scene = S => {
+    for (let x = 0; x < W; x++) S.add("box", x, 0, 1, 1, 7, { hgt: .6 });
+    for (let y = 1; y < H; y++) { S.add("box", 0, y, 1, 1, 7, { hgt: .6 }); S.add("box", W - 1, y, 1, 1, 7, { hgt: .6 }); }
+    bricks.forEach((v, k) => S.add("box", k % W, (k / W) | 0, 1, 1, v, { hgt: .55 }));
+    S.add("paddle", pad, H - 2, PW, .7, 1);
+    S.add("ball", ball.x, ball.y, BS, BS, 2);
   };
-  g.hint = "Barmog'ingizni yurgizib raketkani boshqaring, bosib to'pni otib yuboring. Barcha g'ishtlarni sindiring!";
+  g.hint = "Barmog'ingizni yurgizib raketkani boshqaring, ekranni bosib to'pni otib yuboring. Barcha g'ishtlarni sindiring!";
   return g;
 }
 
-// ---------------- 🔴 KOPTOK ----------------
-// Qizil koptok o'zi sakraydi. Uni platformalarga yo'naltirib, iloji boricha balandga chiqing. Tikonli platformalardan qoching!
-export function bounce(R) {
-  const W = 14, H = 24, GR = .011, JUMP = -.4;
-  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), touch: "follow" };
-  let b, vy, plats, cam, rings, best, topY;
-  function addPlat(y) {
-    const hard = Math.min(.3, -y / 1500), w = 3 + (R.rnd() * 2 | 0);
-    const p = { x: R.rnd() * (W - w), y, w, spike: R.rnd() < hard, mv: R.rnd() < Math.min(.35, -y / 900) ? (R.rnd() < .5 ? -1 : 1) * .03 : 0 };
-    if (!p.spike && R.rnd() < .18) rings.push({ x: p.x + p.w / 2 - .5, y: y - 2.2 });
-    plats.push(p); topY = y;
+// ---------------- 💣 MINA ----------------
+// Kataklarni oching: raqam — atrofda nechta mina borligi. Minani 🚩 bayroq bilan belgilang. Hamma bo'sh katakni oching!
+export function mines(R) {
+  const W = 9, H = 12, N = 16;
+  const g = { W, H, rate: 10, score: 0, over: false, held: new Set(), touch: "tap", action: { icon: "🚩", label: "Bayroq: o'chiq", toggle: true }, nopad: true };
+  let mine, open, flag, first, t, cx, cy, lost, won, flagMode, opened;
+  const id = (x, y) => y * W + x, inside = (x, y) => x >= 0 && y >= 0 && x < W && y < H;
+  const around = (x, y) => { const r = []; for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) if ((dx || dy) && inside(x + dx, y + dy)) r.push([x + dx, y + dy]); return r; };
+  const count = (x, y) => around(x, y).filter(([a, b]) => mine[id(a, b)]).length;
+  g.init = () => { mine = new Uint8Array(W * H); open = new Uint8Array(W * H); flag = new Uint8Array(W * H); first = true; t = 0; cx = 4; cy = 6; lost = 0; won = false; flagMode = false; opened = 0; g.score = 0; g.over = false; g.action.label = "Bayroq: o'chiq"; g.action.on = false; };
+  function place(sx, sy) { let k = 0; while (k < N) { const x = R.rnd() * W | 0, y = R.rnd() * H | 0; if (mine[id(x, y)] || (Math.abs(x - sx) <= 1 && Math.abs(y - sy) <= 1)) continue; mine[id(x, y)] = 1; k++; } }
+  function reveal(x, y) {
+    if (lost || won || !inside(x, y) || flag[id(x, y)] || open[id(x, y)]) return;
+    if (first) { place(x, y); first = false; }
+    if (mine[id(x, y)]) { lost = 26; open[id(x, y)] = 1; R.beep("die"); R.buzz("error"); return; }
+    const q = [[x, y]]; open[id(x, y)] = 1;
+    while (q.length) { const [a, b] = q.pop(); opened++; if (count(a, b) === 0) for (const [c, d] of around(a, b)) if (!open[id(c, d)] && !flag[id(c, d)]) { open[id(c, d)] = 1; q.push([c, d]); } }
+    R.beep("tap"); R.buzz("light");
+    if (opened >= W * H - N) { won = true; g.score = Math.max(10, 1000 - Math.floor(t / 10) * 2); R.beep("bonus"); R.buzz("ok"); lost = 30; }
   }
-  g.init = () => {
-    plats = []; rings = []; cam = 0; vy = 0; best = 0; g.score = 0; g.over = false;
-    plats.push({ x: 0, y: H - 1, w: W, spike: false, mv: 0 }); topY = H - 1;
-    while (topY > -H) addPlat(topY - (3 + R.rnd() * 2));
-    b = { x: W / 2 - .5, y: H - 3 };
+  function toggleFlag(x, y) { if (!inside(x, y) || open[id(x, y)] || lost) return; flag[id(x, y)] ^= 1; R.beep("tap"); }
+  g.tap = (x, y) => { const a = Math.floor(x), b = Math.floor(y); if (!inside(a, b)) return; cx = a; cy = b; flagMode ? toggleFlag(a, b) : reveal(a, b); };
+  g.key = k => {
+    if (k === "l") cx = Math.max(0, cx - 1); if (k === "r") cx = Math.min(W - 1, cx + 1); if (k === "u") cy = Math.max(0, cy - 1); if (k === "d") cy = Math.min(H - 1, cy + 1);
+    if (k === "ok") { flagMode = !flagMode; g.action.on = flagMode; g.action.label = flagMode ? "Bayroq: yoniq" : "Bayroq: o'chiq"; }
+    if (k === "x") reveal(cx, cy);
   };
+  g.tick = () => {
+    if (!first && !lost && !won) t++;
+    if (lost && --lost === 0) g.over = true;
+    const fl = flag.reduce((a, v) => a + v, 0);
+    g.info = won ? "🎉 Hammasi topildi!" : `💣 ${N - fl} · ⏱ ${Math.floor(t / 10)} s`;
+  };
+  g.scene = S => {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const k = id(x, y);
+      if (open[k]) { S.add("tile", x, y, 1, 1, 8); if (mine[k]) S.add("mine", x, y); else { const n = count(x, y); if (n) S.add("num", x, y, 1, 1, n); } }
+      else { S.add("box", x, y, 1, 1, (x + y) % 2 ? 1 : 2, { hgt: .55 }); if (flag[k]) S.add("flag", x, y, 1, 1, 0, { lift: .5 }); if (lost && !won && mine[k]) S.add("mine", x, y, 1, 1, 0, { lift: .5 }); }
+    }
+  };
+  g.hint = "Katakni bosib oching. Raqam — atrofida nechta mina borligi. 🚩 tugmasini yoqib, minali kataklarni belgilang. Birinchi bosish doim xavfsiz!";
+  return g;
+}
+
+// ---------------- 🪖 TANK ----------------
+// Dushman tanklarini yo'q qiling, o'qlaridan qoching. G'isht devorlarni o'q bilan buzish mumkin, temir devorlarni — yo'q.
+export function tank(R) {
+  const W = 13, H = 17, SP = .085;
+  const g = { W, H, rate: 40, score: 0, over: false, held: new Set(), action: { icon: "💥", label: "Otish" } };
+  let wall, me, foes, shots, boom, lives, t, kills, wave, inv;
+  const DV = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] };
+  const rotOf = d => Math.atan2(-d[0], -d[1]);
+  const solid = (x, y) => { const a = Math.floor(x), b = Math.floor(y); if (a < 0 || b < 0 || a >= W || b >= H) return 2; return wall[b * W + a]; };
+  const free = (o, x, y) => { const e = .04; for (const [px, py] of [[x + e, y + e], [x + .95 - e, y + e], [x + e, y + .95 - e], [x + .95 - e, y + .95 - e]]) if (solid(px, py)) return false;
+    return ![me, ...foes].some(q => q && q !== o && !q.dead && Math.abs(q.x - x) < .95 && Math.abs(q.y - y) < .95); };
+  function build() {
+    wall = new Uint8Array(W * H);
+    for (let y = 2; y < H - 3; y++) for (let x = 0; x < W; x++) {
+      if ((x % 2 === 1) && y % 4 !== 1 && R.rnd() < .8) wall[y * W + x] = 1;
+      if (y === 8 && (x === 3 || x === 9)) wall[y * W + x] = 2;
+    }
+  }
+  g.init = () => { build(); me = { x: 6, y: H - 1, d: [0, -1], cool: 0 }; foes = []; shots = []; boom = []; lives = 3; t = 0; kills = 0; wave = 1; inv = 0; g.score = 0; g.over = false; };
+  function shoot(o, mine) { if (o.cool > 0) return; o.cool = mine ? 14 : 50; shots.push({ x: o.x + .5 + o.d[0] * .5, y: o.y + .5 + o.d[1] * .5, d: o.d, mine }); if (mine) R.beep("tap"); }
+  g.key = k => { if (k === "ok") shoot(me, true); };
+  function moveTank(o, d, sp) {
+    o.d = d; let nx = o.x + d[0] * sp, ny = o.y + d[1] * sp;
+    if (d[0]) ny += (Math.round(o.y) - o.y) * .3; else nx += (Math.round(o.x) - o.x) * .3; // qatorga to'g'rilash
+    if (free(o, nx, ny)) { o.x = nx; o.y = ny; return true; } return false;
+  }
+  g.tick = () => {
+    t++; if (inv) inv--; if (me.cool) me.cool--;
+    const k = ["u", "d", "l", "r"].find(k => g.held.has(k)); if (k) moveTank(me, DV[k], SP);
+    if (foes.length < Math.min(4, 1 + wave) && t % 90 === 0) { const x = [0, 6, 12][R.rnd() * 3 | 0]; if (free(null, x, 0)) foes.push({ x, y: 0, d: [0, 1], cool: 40, turn: 0 }); }
+    for (const f of foes) {
+      if (f.cool) f.cool--;
+      if (--f.turn <= 0 || !moveTank(f, f.d, SP * .7)) { f.turn = 30 + R.rnd() * 60; const ds = Object.values(DV); f.d = R.rnd() < .4 ? (Math.abs(me.x - f.x) > Math.abs(me.y - f.y) ? [Math.sign(me.x - f.x), 0] : [0, Math.sign(me.y - f.y)]) : ds[R.rnd() * 4 | 0]; }
+      if (R.rnd() < .02) shoot(f, false);
+    }
+    for (const s of shots) {
+      s.x += s.d[0] * .35; s.y += s.d[1] * .35;
+      const w = solid(s.x, s.y);
+      if (w) { s.dead = 1; if (w === 1) { wall[Math.floor(s.y) * W + Math.floor(s.x)] = 0; } boom.push({ x: s.x, y: s.y, t: 8 }); continue; }
+      if (s.mine) { for (const f of foes) if (!f.dead && s.x > f.x && s.x < f.x + 1 && s.y > f.y && s.y < f.y + 1) { f.dead = 1; s.dead = 1; kills++; g.score += 100; boom.push({ x: f.x + .5, y: f.y + .5, t: 16 }); R.beep("bonus"); R.buzz("ok"); if (kills % 5 === 0) wave++; } }
+      else if (!inv && s.x > me.x && s.x < me.x + 1 && s.y > me.y && s.y < me.y + 1) { s.dead = 1; lives--; inv = 70; R.beep("die"); R.buzz("error"); boom.push({ x: me.x + .5, y: me.y + .5, t: 16 }); if (lives <= 0) g.over = true; }
+    }
+    shots = shots.filter(s => !s.dead); foes = foes.filter(f => !f.dead);
+    boom.forEach(b => b.t--); boom = boom.filter(b => b.t > 0);
+    g.info = `❤️ ${lives} · 🎯 ${kills}`;
+  };
+  g.scene = S => {
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = wall[y * W + x]; if (v) S.add("box", x, y, 1, 1, v === 1 ? 11 : 12, { hgt: v === 1 ? .75 : .95 }); }
+    for (const f of foes) S.add("tank", f.x, f.y, 1, 1, 3, { rot: rotOf(f.d) });
+    if (!(inv && (inv >> 2) % 2)) S.add("tank", me.x, me.y, 1, 1, 1, { rot: rotOf(me.d) });
+    for (const s of shots) S.add("bullet", s.x - .15, s.y - .15, .3, .3, s.mine ? 2 : 5, { lift: .3 });
+    for (const b of boom) { const r = (16 - b.t) * .05; for (let k = 0; k < 6; k++) { const a = k / 6 * Math.PI * 2; S.add("spark", b.x + Math.cos(a) * r - .1, b.y + Math.sin(a) * r - .1, .2, .2, k % 2 ? 2 : 5); } }
+  };
+  g.hint = "◀ ▲ ▶ ▼ bilan yuring, 💥 bilan oting. G'isht devorni buzish mumkin, temir devorni — yo'q. Dushman tanklarini yo'q qiling!";
+  return g;
+}
+
+// ---------------- 🎾 TENNIS ----------------
+// Kompyuterga qarshi. Raketka bilan to'pni qaytaring. 7 ochko olgan yutadi.
+export function tennis(R) {
+  const W = 11, H = 18, PW = 2.6, BS = .7;
+  const g = { W, H, rate: 60, score: 0, over: false, held: new Set(), touch: "follow", action: null };
+  let me, ai, ball, mine, theirs, serve, wait;
+  function newBall(dir) { ball = { x: W / 2 - BS / 2, y: H / 2 - BS / 2, vx: (R.rnd() - .5) * .14, vy: .15 * dir }; wait = 50; }
+  g.init = () => { me = W / 2 - PW / 2; ai = me; mine = 0; theirs = 0; g.score = 0; g.over = false; serve = 1; newBall(1); };
   g.key = () => {};
   g.tick = () => {
-    b.x = steer(g, b.x, 1, W, .2);
-    if (b.x < -1) b.x = W - .01; if (b.x > W) b.x = -.99; // chetdan chiqsa — narigi tomondan kiradi
-    vy += GR; const ny = b.y + vy;
-    if (vy > 0) for (const p of plats) {
-      if (b.y + 1 <= p.y + .01 && ny + 1 >= p.y && b.x + .8 > p.x && b.x + .2 < p.x + p.w) {
-        if (p.spike) { R.beep("die"); R.buzz("error"); g.over = true; return; }
-        vy = JUMP; R.beep("tap"); break;
-      }
-    }
-    b.y += vy;
-    plats.forEach(p => { if (p.mv) { p.x += p.mv; if (p.x < 0 || p.x + p.w > W) p.mv *= -1; } });
-    for (const r of rings) if (!r.got && Math.abs(r.x - b.x) < .9 && Math.abs(r.y - b.y) < .9) { r.got = 1; best += 5; R.beep("bonus"); R.buzz("ok"); }
-    if (b.y - cam < H * .4) cam = b.y - H * .4;           // kamera yuqoriga ergashadi
-    while (topY > cam - 4) addPlat(topY - (3 + R.rnd() * 2.2));
-    plats = plats.filter(p => p.y < cam + H + 2); rings = rings.filter(r => !r.got && r.y < cam + H + 2);
-    g.score = Math.max(g.score, Math.round(H - 3 - b.y) + best);
-    if (b.y - cam > H + 1) { R.beep("die"); R.buzz("error"); g.over = true; }
-    g.info = `⬆️ ${Math.max(0, Math.round(H - 3 - b.y))} m`;
+    me = cl(steer(g, me, PW, W, .3), 0, W - PW);
+    const tx = ball.x + BS / 2 - PW / 2, aiSp = .09 + mine * .012;
+    ai += cl(tx - ai, -aiSp, aiSp); ai = cl(ai, 0, W - PW);
+    if (wait) { wait--; return; }
+    ball.x += ball.vx; ball.y += ball.vy;
+    if (ball.x < 0) { ball.x = 0; ball.vx *= -1; R.beep("tap0"); } if (ball.x + BS > W) { ball.x = W - BS; ball.vx *= -1; R.beep("tap0"); }
+    const bounce = (px, toward) => {
+      const rel = cl((ball.x + BS / 2 - px) / PW, 0, 1), sp = Math.min(.42, Math.hypot(ball.vx, ball.vy) * 1.05);
+      const a = (rel - .5) * 1.9; ball.vx = Math.sin(a) * sp; ball.vy = Math.cos(a) * sp * toward; R.beep("tap");
+    };
+    if (ball.vy > 0 && ball.y + BS >= H - 1.6 && ball.y + BS <= H - .9 && ball.x + BS > me && ball.x < me + PW) { ball.y = H - 1.6 - BS; bounce(me, -1); R.buzz("light"); }
+    if (ball.vy < 0 && ball.y <= 1.6 && ball.y >= .9 && ball.x + BS > ai && ball.x < ai + PW) { ball.y = 1.6; bounce(ai, 1); }
+    if (ball.y < -1) { mine++; g.score += 100; R.beep("eat"); R.buzz("ok"); newBall(-1); }
+    if (ball.y > H + 1) { theirs++; R.beep("die"); R.buzz("error"); newBall(1); }
+    if (mine >= 7 || theirs >= 7) { if (mine >= 7) g.score += 500; g.over = true; }
+    g.info = `Siz ${mine} : ${theirs} Kompyuter`;
   };
-  g.draw = px => {
-    px.clear();
-    for (const p of plats) {
-      const y = p.y - cam;
-      if (p.spike) for (let i = 0; i < p.w; i++) { px.cube(p.x + i, y, 5, 1, .55); px.cube(p.x + i + .3, y - .45, 5, .4, .45); }
-      else px.cube(p.x, y, p.mv ? 4 : 1, p.w, .6);
-    }
-    for (const r of rings) px.cube(r.x + .15, r.y - cam + .15, 4, .7, .7);
-    const squash = vy < -.3 ? .15 : 0;
-    px.cube(b.x + squash / 2, b.y - cam, 3, 1 - squash, 1 + squash);
+  g.scene = S => {
+    for (let x = 0; x < W; x += 1) S.add("stripe", x + .4, H / 2 - .6, .2, 1.2, 9, { rot: Math.PI / 2 });
+    S.add("paddle", ai, .9, PW, .7, 3);
+    S.add("paddle", me, H - 1.6, PW, .7, 1);
+    S.add("ball", ball.x, ball.y, BS, BS, 2, { lift: .1 });
   };
-  g.hint = "Koptok o'zi sakraydi. Barmog'ingizni yurgizib uni platformalarga yo'naltiring. Tikonlarga tegmang, oltin tangalarni yig'ing!";
+  g.hint = "Barmog'ingizni yurgizib pastki raketkani boshqaring. To'pni raketka chetiga tegizsangiz — burchak ostida ketadi. 7 ochkogacha!";
   return g;
 }
 
-// Ranglar: piksel qiymati → rang. 7 — ramka/devor, 9 — xira (yulduz, chiziq, soya)
-const BASE = { 7: "#3a4a78", 8: "#e8ecff", 9: "#2a3358" };
+// Ranglar va sahna sozlamalari
+const P = { 7: "#4a5a8a", 8: "#e8ecff", 9: "#9aa3c0" };
 export const RETRO = {
-  snake: { name: "Ilon", icon: "🐍", make: snake, about: "Olma yeb uzaying, bonus qo'ng'izni tuting", bg: ["#0b1d14", "#0f2e1f"],
-    pal: { ...BASE, 1: "#3ddc84", 2: "#b6ff5c", 3: "#ff4d6d", 4: "#ffd23f", 7: "#1f5a3e" } },
-  bounce: { name: "Koptok", icon: "🔴", make: bounce, about: "Sakrab yuqoriga chiqing, tikonlardan qoching", bg: ["#071a2e", "#0d2f4f"],
-    pal: { ...BASE, 1: "#5ad1ff", 3: "#ff3b4e", 4: "#ffd23f", 5: "#ff7a3d" } },
-  space: { name: "Kosmik hujum", icon: "🚀", make: space, about: "Dushman kemalarini uring", bg: ["#05040f", "#140b2e"],
-    pal: { ...BASE, 1: "#38d6ff", 2: "#fff27a", 3: "#ff4d6d", 4: "#b46bff", 5: "#ff9a3d", 9: "#5b5f8f" } },
-  race: { name: "Poyga", icon: "🏎", make: race, about: "Qarshi mashinalarni aylanib o'ting", bg: ["#101216", "#1d2128"],
-    pal: { ...BASE, 1: "#3ddc84", 3: "#ff4d6d", 4: "#ffd23f", 7: "#e8ecff", 9: "#6b7280" } },
-  blocks: { name: "Bloklar", icon: "🧱", make: blocks, about: "Qatorlarni to'ldirib o'chiring", bg: ["#0a1226", "#13204a"],
-    pal: { ...BASE, 11: "#38d6ff", 12: "#ffd23f", 13: "#b46bff", 14: "#3ddc84", 15: "#ff4d6d", 16: "#4d7cff", 17: "#ff9a3d" } },
-  breakout: { name: "G'isht sindir", icon: "🏓", make: breakout, about: "To'p bilan g'ishtlarni sindiring", bg: ["#170a1f", "#2a0f3a"],
-    pal: { ...BASE, 1: "#e8ecff", 2: "#ffd23f", 7: "#4a3a78", 11: "#ff4d6d", 12: "#ff9a3d", 13: "#ffd23f", 14: "#3ddc84", 15: "#38d6ff", 16: "#b46bff" } },
+  snake: { name: "Ilon", icon: "🐍", make: snake, about: "Olma yeb uzaying, bonus qo'ng'izni tuting", stage: { sky: "#0b2418", floor: "#1d5c38", ground: "#0b2418", gridColor: "#bfffd9", tilt: 30 },
+    pal: { ...P, 1: "#3ddc84", 2: "#7dff6b", 3: "#2fb868", 4: "#ffd23f" } },
+  bounce: { name: "Koptok", icon: "🔴", make: bounce, about: "Sakrab yuqoriga chiqing, tikonlardan qoching", stage: { sky: "#7cc6ff", floor: "#cfe9ff", ground: "#6fb36a", vertical: true, tilt: 6, grid: false },
+    pal: { ...P, 1: "#5ad1ff", 3: "#ff2a3d", 4: "#ffd23f", 5: "#ff7a3d" } },
+  space: { name: "Kosmik hujum", icon: "🚀", make: space, about: "Dushman kemalarini uring", stage: { sky: "#03030c", floor: "#0b0b1f", ground: "#03030c", grid: false, tilt: 26 },
+    pal: { ...P, 1: "#7fd8ff", 2: "#fff27a", 3: "#ff4d6d", 4: "#b46bff", 5: "#ff9a3d", 9: "#ffffff" } },
+  race: { name: "Poyga", icon: "🏎", make: race, about: "Qarshi mashinalarni aylanib o'ting", stage: { sky: "#9fd3ff", floor: "#2b2f36", ground: "#5fa860", grid: false, tilt: 52, camZ: 3 },
+    pal: { ...P, 1: "#ff3b30", 3: "#3b82f6", 4: "#ffd23f", 5: "#ff3b30", 6: "#22c55e", 7: "#f5f5f5", 8: "#f5f5f5", 9: "#ffffff" } },
+  blocks: { name: "Bloklar", icon: "🧱", make: blocks, about: "Qatorlarni to'ldirib o'chiring", stage: { sky: "#0a1226", floor: "#141f42", ground: "#0a1226", tilt: 22 },
+    pal: { ...P, 11: "#38d6ff", 12: "#ffd23f", 13: "#b46bff", 14: "#3ddc84", 15: "#ff4d6d", 16: "#4d7cff", 17: "#ff9a3d" } },
+  breakout: { name: "G'isht sindir", icon: "🏓", make: breakout, about: "To'p bilan g'ishtlarni sindiring", stage: { sky: "#170a1f", floor: "#241036", ground: "#12081a", tilt: 26 },
+    pal: { ...P, 1: "#e8ecff", 2: "#ffd23f", 7: "#5a4a8a", 11: "#ff4d6d", 12: "#ff9a3d", 13: "#ffd23f", 14: "#3ddc84", 15: "#38d6ff", 16: "#b46bff" } },
+  mines: { name: "Mina", icon: "💣", make: mines, about: "Minalarni toping, hamma katakni oching", stage: { sky: "#12161f", floor: "#1b2230", ground: "#0d1118", grid: false, tilt: 20 },
+    pal: { ...P, 1: "#4f7cff", 2: "#5b88ff", 8: "#d9dfef" } },
+  tank: { name: "Tank", icon: "🪖", make: tank, about: "Dushman tanklarini yo'q qiling", stage: { sky: "#1b1f14", floor: "#3b4a2a", ground: "#20281a", grid: false, tilt: 28 },
+    pal: { ...P, 1: "#e2b93b", 2: "#fff27a", 3: "#8fa3b8", 5: "#ff7a3d", 11: "#b5552e", 12: "#9aa3b5" } },
+  tennis: { name: "Tennis", icon: "🎾", make: tennis, about: "Kompyuterga qarshi 7 ochkogacha", stage: { sky: "#0f2a1f", floor: "#2f7d4a", ground: "#14301f", grid: false, tilt: 34 },
+    pal: { ...P, 1: "#ff6a3d", 2: "#e8ff3b", 3: "#3b82f6", 9: "#ffffff" } },
 };

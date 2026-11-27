@@ -1,9 +1,10 @@
-// Retro o'yinlar bo'limi: eski telefon o'yinlari zamonaviy ko'rinishda — har piksel yaltiroq kubik, neon yorug'lik,
-// biroz qiya (3D) ekran, D-pad va A tugmasi. O'yin qoidalari: js/retro-games.js. Rekordlar: api/game.js → retro_score.
+// Retro o'yinlar bo'limi: eski telefon o'yinlari haqiqiy 3D ko'rinishda (Three.js, js/retro3d.js).
+// O'yin qoidalari: js/retro-games.js. Rekordlar: api/game.js → retro_score.
 import { app, header, bindBack, show, home, api, read, toast, haptic, load, save, esc, me } from "./core.js";
-import { RETRO, Pix } from "./retro-games.js";
+import { RETRO } from "./retro-games.js";
+import { loadThree, makeStage } from "./retro3d.js";
 
-export const RETRO_SOON = [["Mina", "💣"], ["Tank", "🪖"], ["Tennis", "🏓"]];
+export const RETRO_SOON = [];
 const bestOf = id => +load("retro-best-" + id) || 0;
 const soundOn = () => load("retro-sound") !== "0";
 
@@ -24,83 +25,43 @@ function beep(type) {
   } catch (e) {}
 }
 
-// ---------- rangni och/to'q qilish ----------
-function shade(hex, k) {
-  const n = parseInt(hex.slice(1), 16); let r = n >> 16, g = (n >> 8) & 255, b = n & 255;
-  const f = c => Math.round(k >= 0 ? c + (255 - c) * k : c * (1 + k));
-  return `rgb(${f(r)},${f(g)},${f(b)})`;
-}
-
 // ---------- o'yin ekrani ----------
 export function retroGame(id) {
   const meta = RETRO[id];
-  let g, px, cv, ctx, glow, gctx, bgc, s = 4, raf = 0, last = 0, acc = 0, state = "ready", root, keyH, keyU, visH, rep = {};
+  let g, stage, cv, raf = 0, last = 0, acc = 0, state = "ready", root, keyH, keyU, visH, rsH, rep = {}, alive = true;
   const R = { rnd: Math.random, beep, buzz: t => haptic(t) };
-  const shades = {};
-  Object.entries(meta.pal).forEach(([v, c]) => shades[v] = { c, hi: shade(c, .45), lo: shade(c, -.45) });
   const q = sel => root.querySelector(sel);
 
   function size() {
-    const box = q(".rt-screen"), maxW = Math.min(box.parentElement.clientWidth - 24, 420);
-    const maxH = Math.max(220, window.innerHeight - 400);
-    s = Math.max(3, Math.min(Math.floor(maxW / g.W), Math.floor(maxH / g.H), 26));
-    cv.width = g.W * s; cv.height = g.H * s; cv.style.width = g.W * s + "px"; cv.style.height = g.H * s + "px";
-    glow.width = g.W; glow.height = g.H;
-    // fon: o'chiq "kataklar" bir marta chiziladi
-    bgc = document.createElement("canvas"); bgc.width = cv.width; bgc.height = cv.height;
-    const b = bgc.getContext("2d"), gr = b.createLinearGradient(0, 0, 0, bgc.height);
-    gr.addColorStop(0, meta.bg[0]); gr.addColorStop(1, meta.bg[1]); b.fillStyle = gr; b.fillRect(0, 0, bgc.width, bgc.height);
-    b.fillStyle = "rgba(255,255,255,.035)";
-    for (let y = 0; y < g.H; y++) for (let x = 0; x < g.W; x++) b.fillRect(x * s + 1, y * s + 1, s - 2, s - 2);
+    if (!stage) return;
+    const box = q(".rt-screen"), maxW = Math.min(box.parentElement.clientWidth - 24, 440);
+    const maxH = Math.max(260, window.innerHeight - (g.nopad ? 300 : 420));
+    const ar = meta.stage.vertical ? g.W / g.H : Math.min(1.1, (g.W + 1) / (g.H * .9 + 1));
+    let w = maxW, h = w / ar; if (h > maxH) { h = maxH; w = h * ar; }
+    cv.style.width = Math.round(w) + "px"; cv.style.height = Math.round(h) + "px";
+    stage.fit(Math.round(w), Math.round(h));
   }
-
-  function draw() {
-    g.draw(px);
-    const W = g.W, H = g.H, d = Math.max(1, Math.round(s * .28)), gap = s >= 5 ? 1 : 0, e = Math.max(1, Math.round(s * .22));
-    ctx.drawImage(bgc, 0, 0);
-    // 1) neon yorug'lik: kichik rasmni xiralashtirib ustiga qo'shamiz
-    const img = gctx.createImageData(W, H);
-    for (let i = 0; i < W * H; i++) { const v = px.b[i]; if (!v || v === 7 || v === 9) continue; const c = parseInt(meta.pal[v].slice(1), 16); img.data[i * 4] = c >> 16; img.data[i * 4 + 1] = (c >> 8) & 255; img.data[i * 4 + 2] = c & 255; img.data[i * 4 + 3] = 255; }
-    gctx.putImageData(img, 0, 0);
-    const F = px.f || [];
-    for (const [x, y, v, w, h] of F) { if (v === 9) continue; gctx.fillStyle = meta.pal[v] || "#fff"; gctx.fillRect(x, y, w, h); }
-    ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = .55; ctx.filter = `blur(${Math.min(18, s * 1.6)}px)`; ctx.imageSmoothingEnabled = true;
-    ctx.drawImage(glow, 0, 0, cv.width, cv.height); ctx.restore();
-    // 2) soyalar — kubiklar ekrandan "ko'tarilib" turgandek
-    ctx.fillStyle = "rgba(0,0,0,.45)";
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = px.b[y * W + x]; if (v && v !== 9) ctx.fillRect(x * s + d, y * s + d, s - gap, s - gap); }
-    for (const [x, y, v, w, h] of F) if (v !== 9) ctx.fillRect(x * s + d, y * s + d, w * s - gap, h * s - gap);
-    // 3) kubiklar: asosiy rang, tepa-chap yorug', past-o'ng to'q qirra
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
-      const v = px.b[y * W + x]; if (!v) continue;
-      const sh = shades[v] || shades[1], X = x * s, Y = y * s, w = s - gap;
-      if (v === 9) { ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fillRect(X, Y, w, w); continue; }
-      ctx.fillStyle = sh.c; ctx.fillRect(X, Y, w, w);
-      if (s >= 4) { ctx.fillStyle = sh.lo; ctx.fillRect(X, Y + w - e, w, e); ctx.fillRect(X + w - e, Y, e, w); ctx.fillStyle = sh.hi; ctx.fillRect(X, Y, w - e, e); ctx.fillRect(X, Y, e, w - e); }
-    }
-    for (const [x, y, v, w0, h0] of F) { // silliq harakatlanuvchi kubiklar
-      const sh = shades[v] || shades[1], X = x * s, Y = y * s, w = w0 * s - gap, h = h0 * s - gap;
-      if (v === 9) { ctx.fillStyle = sh.c; ctx.globalAlpha = .6; ctx.fillRect(X, Y, w, h); ctx.globalAlpha = 1; continue; }
-      const ee = Math.max(1, Math.min(e, w * .25, h * .25));
-      ctx.fillStyle = sh.c; ctx.fillRect(X, Y, w, h);
-      ctx.fillStyle = sh.lo; ctx.fillRect(X, Y + h - ee, w, ee); ctx.fillRect(X + w - ee, Y, ee, h);
-      ctx.fillStyle = sh.hi; ctx.fillRect(X, Y, w - ee, ee); ctx.fillRect(X, Y, ee, h - ee);
-    }
-  }
-
   function loop(t) {
+    if (!alive) return;
     raf = requestAnimationFrame(loop);
-    if (state !== "play") { draw(); last = t; return; }
-    const step = 1000 / g.rate; acc += Math.min(250, t - (last || t)); last = t;
-    while (acc >= step) { g.tick(); acc -= step; if (g.over) { gameOver(); break; } }
-    draw();
-    const sc = q(".rt-score"); if (sc) sc.textContent = g.score;
+    if (state === "play") {
+      const step = 1000 / g.rate; acc += Math.min(250, t - (last || t)); last = t;
+      while (acc >= step) { g.tick(); acc -= step; if (g.over) { gameOver(); break; } }
+    } else last = t;
+    if (stage) stage.render(g, t / 1000);
+    const sc = q(".rt-score"); if (sc && sc.textContent !== String(g.score)) sc.textContent = g.score;
     const inf = q(".rt-info"); if (inf && inf.textContent !== (g.info || "")) inf.textContent = g.info || "";
+    paintAction();
   }
-
-  function startGame() { g.init(); acc = 0; last = 0; state = "play"; msg(""); q(".rt-score").textContent = 0; }
+  function paintAction() {
+    const a = q(".rt-a"); if (!a || !g.action) return;
+    const txt = `<b>${g.action.icon}</b><small>${esc(g.action.label)}</small>`;
+    if (a.dataset.h !== txt) { a.innerHTML = txt; a.dataset.h = txt; }
+    a.classList.toggle("lit", !!g.action.on);
+  }
+  function startGame() { g.init(); acc = 0; last = 0; state = "play"; msg(""); }
   function pause(on) {
-    if (on && state === "play") { state = "pause"; msg(`<b>Pauza</b><span>Davom ettirish uchun A yoki ekranni bosing</span>`); }
+    if (on && state === "play") { state = "pause"; msg(`<b>⏸ Pauza</b><span>Davom ettirish uchun ekranni bosing</span>`); }
     else if (!on && state === "pause") { state = "play"; last = 0; msg(""); }
   }
   async function gameOver() {
@@ -121,8 +82,8 @@ export function retroGame(id) {
 
   // ---- boshqaruv ----
   function press(k) {
-    if (state === "ready" || state === "over") { if (k === "ok" || state === "ready") startGame(); return; }
-    if (state === "pause") { if (k === "ok") pause(false); return; }
+    if (state === "ready" || state === "over") { startGame(); return; }
+    if (state === "pause") { pause(false); return; }
     g.held.add(k); g.key(k); beep("tap0");
     if (g.repeat?.includes(k)) { clearTimeout(rep[k]); rep[k] = setTimeout(function again() { if (!g.held.has(k)) return; g.key(k); rep[k] = setTimeout(again, 65); }, 190); }
   }
@@ -136,62 +97,74 @@ export function retroGame(id) {
     });
     q("[data-pause]").onclick = () => (state === "pause" ? pause(false) : pause(true));
     q("[data-snd]").onclick = () => { save("retro-sound", soundOn() ? "0" : "1"); q("[data-snd]").textContent = soundOn() ? "🔊" : "🔇"; };
-    // ekranda barmoq: surish (yo'nalish) yoki bosish (A); "halves" rejimida — chap/o'ng yarmini bosib turish
     const scr = q(".rt-screen"); let t0 = null, side = null;
+    const aimAt = e => { const r = cv.getBoundingClientRect(); g.aim = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
     scr.addEventListener("pointerdown", e => {
       if (e.target.closest("button")) return;
       e.preventDefault(); scr.setPointerCapture(e.pointerId);
       if (state !== "play") return press("ok");
+      if (g.touch === "tap") { const r = cv.getBoundingClientRect(), p = stage?.pick((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); if (p) g.tap(p.x, p.y); return; }
       if (g.touch === "halves") { const r = scr.getBoundingClientRect(); side = e.clientX < r.left + r.width / 2 ? "l" : "r"; press(side); return; }
       if (g.touch === "follow") { aimAt(e); t0 = { x: e.clientX, y: e.clientY, moved: false, follow: true }; return; }
       t0 = { x: e.clientX, y: e.clientY, moved: false };
     });
-    const aimAt = e => { const r = cv.getBoundingClientRect(); g.aim = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
     scr.addEventListener("pointermove", e => {
       if (!t0) return;
-      if (t0.follow) { aimAt(e); if (Math.abs(e.clientX - t0.x) > 8) t0.moved = true; return; }
-      const dx = e.clientX - t0.x, dy = e.clientY - t0.y, st = 24;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < st) return;
-      const k = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : (dy > 0 ? "d" : "u");
-      g.key(k); t0 = { x: e.clientX, y: e.clientY, moved: true };
+      if (t0.follow) { aimAt(e); if (Math.abs(e.clientX - t0.x) > 10) t0.moved = true; return; }
+      const dx = e.clientX - t0.x, dy = e.clientY - t0.y;
+      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
+      g.key(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : (dy > 0 ? "d" : "u")); t0 = { x: e.clientX, y: e.clientY, moved: true };
     });
-    const end = () => { g.aim = null; if (side) { release(side); side = null; } else if (t0 && !t0.moved && state === "play") { g.key("ok"); } t0 = null; };
+    const end = () => {
+      if (side) { release(side); side = null; }
+      else if (t0 && !t0.moved && state === "play") { if (g.tap) g.tap(); else if (g.action && !t0.follow) g.key("ok"); }
+      g.aim = null; t0 = null;
+    };
     scr.addEventListener("pointerup", end); scr.addEventListener("pointercancel", end);
-    const K = { ArrowUp: "u", w: "u", 2: "u", ArrowDown: "d", s: "d", 8: "d", ArrowLeft: "l", a: "l", 4: "l", ArrowRight: "r", d: "r", 6: "r", Enter: "ok", " ": "ok", 5: "ok" };
+    const K = { ArrowUp: "u", w: "u", 2: "u", ArrowDown: "d", s: "d", 8: "d", ArrowLeft: "l", a: "l", 4: "l", ArrowRight: "r", d: "r", 6: "r", Enter: "ok", " ": "ok", 5: "ok", x: "x" };
     keyH = e => { const k = K[e.key]; if (k) { e.preventDefault(); if (!e.repeat) press(k); } else if (e.key === "p" || e.key === "Escape") pause(state === "play"); };
     keyU = e => { const k = K[e.key]; if (k) release(k); };
     document.addEventListener("keydown", keyH); document.addEventListener("keyup", keyU);
     visH = () => { if (document.hidden) pause(true); };
     document.addEventListener("visibilitychange", visH);
+    rsH = () => size(); addEventListener("resize", rsH);
   }
 
   return {
     busy: true, act: "retro:" + id,
     render() {
-      g = meta.make(R); px = new Pix(g.W, g.H); g.init();
+      alive = true;
+      g = meta.make(R); g.init();
       app().innerHTML = header(meta.name) + `
         <div class="rt-dev">
           <div class="rt-top"><span class="rt-title">${meta.icon} ${esc(meta.name)}</span><span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span></div>
           <div class="rt-info"></div>
-          <div class="rt-screen"><canvas></canvas><i class="rt-gloss"></i>
+          <div class="rt-screen"><canvas></canvas>
             <div class="rt-msg on"><b>${meta.icon} ${esc(meta.name)}</b><span>${esc(g.hint)}</span><em>▶ Boshlash uchun bosing</em></div></div>
-          <div class="rt-ctl">
-            <div class="rt-dpad">
+          <div class="rt-ctl ${g.nopad ? "nopad" : ""} ${g.action ? "" : "noact"}">
+            ${g.nopad ? "" : `<div class="rt-dpad">
               <button data-k="u" class="u" aria-label="Yuqoriga">▲</button><button data-k="l" class="l" aria-label="Chapga">◀</button>
               <i></i><button data-k="r" class="r" aria-label="O'ngga">▶</button><button data-k="d" class="d" aria-label="Pastga">▼</button>
-            </div>
+            </div>`}
             <div class="rt-mid"><button data-pause aria-label="Pauza">⏸</button><button data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button></div>
-            <button class="rt-a" data-k="ok" aria-label="A">A</button>
+            ${g.action ? `<button class="rt-a" data-k="ok" aria-label="${esc(g.action.label)}"></button>` : ""}
           </div>
         </div>`;
       bindBack(); root = app();
-      cv = q(".rt-screen canvas"); ctx = cv.getContext("2d"); glow = document.createElement("canvas"); gctx = glow.getContext("2d");
-      size(); bind();
+      cv = q(".rt-screen canvas");
+      bind();
       raf = requestAnimationFrame(loop);
+      loadThree().then(() => {
+        if (!alive) return;
+        try { stage = makeStage(cv, g, meta.pal, meta.stage || {}); size(); }
+        catch (e) { console.error(e); toast("3D grafika ochilmadi — telefoningiz WebGL'ni qo'llamasligi mumkin"); }
+      });
     },
     leave() {
-      cancelAnimationFrame(raf); Object.values(rep).forEach(clearTimeout);
+      alive = false; cancelAnimationFrame(raf); Object.values(rep).forEach(clearTimeout);
       document.removeEventListener("keydown", keyH); document.removeEventListener("keyup", keyU); document.removeEventListener("visibilitychange", visH);
+      removeEventListener("resize", rsH);
+      stage?.dispose();
     },
   };
 }
@@ -226,7 +199,7 @@ export function retroTab() {
     tab: "retro",
     render() {
       app().innerHTML = header("🕹 Retro o'yinlar") + `
-        <p class="muted" style="margin:0 2px 12px">Eski telefondagi sevimli o'yinlar — zamonaviy 3D ko'rinishda. Rekord qo'ying va umumiy jadvalga chiqing!</p>
+        <p class="muted" style="margin:0 2px 12px">Eski telefondagi sevimli o'yinlar — endi haqiqiy 3D'da. Rekord qo'ying va umumiy jadvalga chiqing!</p>
         <div class="rt-grid">
           ${Object.entries(RETRO).map(([k, m]) => `<button class="rt-card" data-retro="${k}"><span class="rt-ic">${m.icon}</span><b>${m.name}</b><small>${m.about}</small><i>🏆 ${bestOf(k)}</i></button>`).join("")}
           ${RETRO_SOON.map(([n, i]) => `<div class="rt-card soon"><span class="rt-ic">${i}</span><b>${n}</b><small>Tez orada</small></div>`).join("")}
