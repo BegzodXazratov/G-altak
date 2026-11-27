@@ -47,6 +47,7 @@ export function makeStage(canvas, game, party) {
     const tl = hit(-1, 1), tr = hit(1, 1), bl = hit(-1, -1), br = hit(1, -1);
     return (EXT = { l: Math.max(tl.x, bl.x), r: Math.min(tr.x, br.x), t: Math.min(tl.z, tr.z), b: Math.max(bl.z, br.z) });
   }
+  let pits = [], rolls = {}; const pitGeo = new THREE.BoxGeometry(1, .9, 1), rimMat = new THREE.MeshStandardMaterial({ color: 0x5a4632, roughness: .95 });
   let A = null, world = null, worldKey = "", dyn = null, dynKey = "", torches = [], clock = new THREE.Clock(), lastT = 0;
   // olmos: qirrali brilliant shakli (tepasi tekis, pasti uchli)
   const gemGeo = (() => { const pts = [new THREE.Vector2(0, -.3), new THREE.Vector2(.26, .02), new THREE.Vector2(.18, .13), new THREE.Vector2(0, .13)]; const g = new THREE.LatheGeometry(pts, 8); g.computeVertexNormals(); return g; })();
@@ -91,8 +92,8 @@ export function makeStage(canvas, game, party) {
     }
     for (const [k, mats] of Object.entries(fl)) if (mats.length) world.add(...instanced(A[k], mats));
     if (walls.length) { const w = instanced(A.wall, walls, { cast: true, recv: true }); for (const m of w) { m.material = m.material.clone(); m.material.color = new THREE.Color(1.7, 1.55, 1.35); } world.add(...w); }
-    // chuqurlar: qorong'i quduq devori
-    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (v.tile[y * W + x] === 2) { const m = new THREE.Mesh(new THREE.BoxGeometry(1, .9, 1), holeMat); m.position.set(x + .5, -.47, y + .5); world.add(m); }
+    // chuqurlar keyin (buildDyn) chiziladi: to'ldirilganda pol paydo bo'ladi
+    pits = []; for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) if (v.tile[y * W + x] === 2) pits.push(y * W + x);
     // devor mash'alalari
     const tm = torches.map(t => M(t.x, .4, t.z, .4));
     if (tm.length) world.add(...instanced(A.torch_mounted, tm, { cast: false, recv: false }));
@@ -104,6 +105,13 @@ export function makeStage(canvas, game, party) {
     if (dyn) scene.remove(dyn);
     dyn = new THREE.Group(); dyn.userData = { spikes: [], exit: null };
     const W = v.MW;
+    for (const k of pits) { // chuqur: ochiq — qora quduq; to'ldirilgan — singan pol va botib turgan tosh
+      const x = k % W, y = (k / W) | 0, cx = x + .5, cz = y + .5;
+      if (v.tile[k] === 2) { const m = new THREE.Mesh(pitGeo, holeMat); m.position.set(cx, -.47, cz); dyn.add(m);
+        for (const [dx, dz, w, d] of [[0, -.47, 1, .06], [0, .47, 1, .06], [-.47, 0, .06, 1], [.47, 0, .06, 1]]) { const r = new THREE.Mesh(new THREE.BoxGeometry(w, .12, d), rimMat); r.position.set(cx + dx, -.02, cz + dz); r.receiveShadow = true; dyn.add(r); } }
+      else { const f = A.floor_tile_small_broken_A.scene.clone(); f.scale.setScalar(.5); f.position.set(cx, -.04, cz); f.traverse(m => { if (m.isMesh) m.receiveShadow = true; }); dyn.add(f);
+        const r = new THREE.Mesh(rockGeo, rockMat); r.position.set(cx, -.18, cz); r.rotation.set(x, y, 0); r.receiveShadow = true; r.userData.fill = true; dyn.add(r); } // tosh chuqurga botgan — ustidan yurish mumkin
+    }
     for (let y = 0; y < v.MH; y++) for (let x = 0; x < W; x++) {
       const t = v.tile[y * W + x], cx = x + .5, cz = y + .5;
       if (t === 4) { const d = A.wall_gated.scene.clone(); d.scale.set(.25, .3, .25); d.position.set(cx, 0, cz); d.traverse(m => { if (m.isMesh) m.castShadow = true; }); dyn.add(d); }
@@ -159,9 +167,17 @@ export function makeStage(canvas, game, party) {
       if (o === 1) { const m = pool("gem", n.gem, () => { const g2 = new THREE.Mesh(gemGeo, gemMat); g2.castShadow = true; return g2; }); m.position.set(ox, .42 + Math.sin(t * 2.4 + x + y) * .06, oz); m.rotation.y = t * 1.6 + x;
         const gl = pool("gemGlow", n.gem, () => { const s = new THREE.Sprite(glowMat(0x60d0ff)); s.scale.setScalar(.95); return s; }); gl.position.set(ox, .45, oz); gl.material.opacity = .55 + Math.sin(t * 4 + x) * .2; n.gem++; }
       else if (o === 2) { const m = pool("key", n.key++, () => { const k = A.key.scene.clone(); k.scale.setScalar(.55); k.traverse(q => { if (q.isMesh) q.castShadow = true; }); return k; }); m.position.set(ox - .1, .38 + Math.sin(t * 3) * .05, oz); m.rotation.y = t * 2; }
-      else if (o === 3) { const m = pool("rock", n.rock++, () => { const r = new THREE.Mesh(rockGeo, rockMat); r.castShadow = true; r.receiveShadow = true; return r; }); m.position.set(ox, .4, oz); m.rotation.set(x * .7, y * 1.3, 0); }
+      else if (o === 3) { const m = pool("rock", n.rock++, () => { const r = new THREE.Mesh(rockGeo, rockMat); r.castShadow = true; r.receiveShadow = true; return r; });
+        const ro = v.rolls?.find(q => q.x1 === x && q.y1 === y && !q.pit), e = ro ? (f => f * (2 - f))(Math.min(1, (v.clock - ro.c) / 9)) : 1; // silliq dumalash
+        const dx = ro ? x - ro.x0 : 0, dz = ro ? y - ro.y0 : 0;
+        m.position.set(x - dx * (1 - e) + .5, .4, y - dz * (1 - e) + .5);
+        m.rotation.set(x * .7 + dz * (e - 1) * 2.5, y * 1.3, -dx * (e - 1) * 2.5); }
       else if (o === 4) { const m = pool("life", n.life++, () => { const h = new THREE.Mesh(heartGeo, heartMat); h.castShadow = true; return h; }); m.position.set(ox, .42 + Math.sin(t * 3) * .05, oz); m.rotation.y = t * 2; }
     }
+    // chuqurga dumalab tushayotgan tosh
+    for (const ro of v.rolls || []) { if (!ro.pit) continue; const a = (v.clock - ro.c) / 9; if (a > 1.8) continue;
+      const m = pool("rock", n.rock++, () => { const r = new THREE.Mesh(rockGeo, rockMat); r.castShadow = true; return r; }); const f = Math.min(1, a);
+      m.position.set(ro.x0 + (ro.x1 - ro.x0) * f + .5, a < 1 ? .4 : .4 - (a - 1) * .73, ro.y0 + (ro.y1 - ro.y0) * f + .5); m.rotation.set((ro.y1 - ro.y0) * a * 2, 0, -(ro.x1 - ro.x0) * a * 2); }
     // dushmanlar: skelet-qo'riqchilar
     while (skels.length < v.mons.length) { const o = SkeletonUtils.clone(A.skel.scene); o.scale.setScalar(.36); o.traverse(m => { if (m.isMesh) m.castShadow = true; }); const mx = new THREE.AnimationMixer(o); const c = A.skel.animations.find(a => a.name === "Walking_A") || A.skel.animations[0]; mx.clipAction(c).play(); scene.add(o); skels.push({ o, mx }); }
     skels.forEach((s, i) => { const mo = v.mons[i]; if (!mo) { s.o.visible = false; return; } s.o.visible = true; const mp = v.mp[i]; s.o.position.set(mp.x + .5, 0, mp.y + .5); s.o.rotation.y = Math.atan2(mo.dx, mo.dy); s.mx.update(dt); });

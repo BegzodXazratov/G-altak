@@ -620,7 +620,7 @@ export function diamond(R, opt = {}) {
   // jonli rejim: hamma bitta ma'badda; olmos/kalit/eshik/tosh o'zgarishlari voqea sifatida boshqalarga uzatiladi
   const net = opt.net, live = !!net; let round = 0, ev = [], seenEv = {}, taken = new Set(), myDia = 0, ended = false, exitBy = null, peersV = [], arena = null, gemCell = {}, spawned = 0, arT = 0;
   const ROUND_T = 60 * 90;
-  let L, MW, MH, tile, obj, mons, p, dia, need, keys, lives, dead, clock, won, lastDir, msgT, cycle, base = 0, lifeTaken = new Set(), tver = 0, fx = [], lvId = 0;
+  let L, MW, MH, tile, obj, mons, p, dia, need, keys, lives, dead, clock, won, lastDir, msgT, cycle, base = 0, lifeTaken = new Set(), tver = 0, fx = [], lvId = 0, rolls = [];
   const T = { " ": 0, "#": 1, H: 2, "^": 3, D: 4, X: 5 };
   const at = (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH) ? 1 : tile[y * MW + x];
   const ob = (x, y) => obj[y * MW + x];
@@ -640,7 +640,7 @@ export function diamond(R, opt = {}) {
     if (live) return loadArena();
     const lv = DR_LEVELS[L % DR_LEVELS.length], m = lv.map; MH = m.length; MW = m[0].length;
     if (g.score < base) base = g.score; g.score = base; lastDir = null; // qayta boshlanganda shu bosqichdagi ballar qaytariladi (olmoslarni qayta yig'ib bo'lmaydi)
-    tver++; lvId++; fx = [];
+    tver++; lvId++; fx = []; rolls = [];
     tile = new Uint8Array(MW * MH); obj = new Uint8Array(MW * MH); mons = []; dia = 0; need = 0; keys = 0; dead = 0; won = 0; clock = 0;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const c = m[y][x] || "#", k = y * MW + x; tile[k] = T[c] ?? 0;
@@ -660,7 +660,7 @@ export function diamond(R, opt = {}) {
     if (k === "g") { if (!taken.has(a)) { taken.add(a); const c = gemCell[a]; if (c != null && obj[c] === 1) obj[c] = 0; dia = taken.size; if (mine) myDia++; else if (c != null) fx.push({ k: "gem", x: c % MW, y: (c / MW) | 0, t: clock }); } }
     else if (k === "k") { if (obj[a] === 2) obj[a] = 0; }
     else if (k === "d") { if (tile[a] === 4) { tile[a] = 0; tver++; } }
-    else if (k === "b") { if (obj[a] === 3) { obj[a] = 0; if (tile[b] === 2) { tile[b] = 0; tver++; } else obj[b] = 3; } }
+    else if (k === "b") { if (obj[a] === 3) { rolls.push({ x0: a % MW, y0: (a / MW) | 0, x1: b % MW, y1: (b / MW) | 0, c: clock, pit: tile[b] === 2 }); obj[a] = 0; if (tile[b] === 2) { tile[b] = 0; tver++; } else obj[b] = 3; } }
   }
   const emit = e => { ev.push(e); applyEv(e, true); };
   const DV = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] };
@@ -673,6 +673,7 @@ export function diamond(R, opt = {}) {
       const bx = nx + d[0], by = ny + d[1], bt = at(bx, by);
       if (bt === 1 || bt === 4 || bt === 5 || bt === 3 || obj[by * MW + bx] || mons.some(m => m.x === bx && m.y === by)) return;
       if (live) { emit(["b", ny * MW + nx, by * MW + bx]); if (bt === 2) { fx.push({ k: "dust", x: bx, y: by, t: clock }); R.beep("eat"); } p.fx = p.x; p.fy = p.y; p.x = nx; p.y = ny; p.t = 9; return; }
+      rolls.push({ x0: nx, y0: ny, x1: bx, y1: by, c: clock, pit: bt === 2 }); // tosh dumalab siljiydi (ko'rinish uchun)
       obj[ny * MW + nx] = 0;
       if (bt === 2) { tile[by * MW + bx] = 0; tver++; fx.push({ k: "dust", x: bx, y: by, t: clock }); R.beep("eat"); R.buzz("light"); } else obj[by * MW + bx] = 3;
     }
@@ -747,7 +748,7 @@ export function diamond(R, opt = {}) {
   function die() { dead = 60; fx.push({ k: "hurt", x: p.x, y: p.y, t: clock }); R.beep("die"); R.buzz("error"); }
   const pos = (o, dur) => { const f = o.t / dur; return { x: o.x + (o.fx - o.x) * f, y: o.y + (o.fy - o.y) * f }; };
   Object.defineProperty(g, "info", { get: () => live ? `${round}/${net.room.rounds} · ⏱ ${Math.max(0, Math.ceil((ROUND_T - arT) / 60))} s · 💎 siz: ${myDia}${net.others().map(pl => ` · ${pl.name}: ${net.peers[pl.slot]?.st?.n || 0}`).join("")}` : `${g.level}-bosqich · 💎 ${dia}/${need} · 🗝 ${keys} · ❤️ ${lives}` });
-  g.view = () => ({ MW, MH, tile, obj, mons, p, pp: pos(p, 9), mp: mons.map(m => pos(m, Math.max(9, 18 - cycle * 3))), dia, need, clock, spikeUp, dead, won, name: DR_LEVELS[L % DR_LEVELS.length].name, tver, lvId, fx: (fx = fx.filter(f => clock - f.t < 60)), keys, peers: live ? peersV : null });
+  g.view = () => ({ MW, MH, tile, obj, mons, p, pp: pos(p, 9), mp: mons.map(m => pos(m, Math.max(9, 18 - cycle * 3))), dia, need, clock, spikeUp, dead, won, name: DR_LEVELS[L % DR_LEVELS.length].name, tver, lvId, fx: (fx = fx.filter(f => clock - f.t < 60)), keys, peers: live ? peersV : null, rolls: (rolls = rolls.filter(r => clock - r.c < 20)) });
   g.hint = "Barmog'ingizni ekranda suring — sayohatchi o'sha tomonga yuradi. Hamma 💎 olmoslarni yig'ing, so'ng chiqishga boring. Toshlarni itarib chuqurlarni to'ldiring, 🗝 kalit bilan eshik oching. Tikanlar chiqib-kirib turadi, ilonlarga tegmang! Tiqilib qolsangiz — ↻ tugmasi.";
   return g;
 }

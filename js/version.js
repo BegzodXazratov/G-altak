@@ -1,6 +1,6 @@
 // Har yangilanishda APP_VERSION oshiriladi: eski versiyadagi o'yinchilar ilovadan chiqariladi,
 // /api/broadcast esa botdan hammaga NEWS matnini yuboradi (har versiya uchun bir marta).
-export const APP_VERSION = "43";
+export const APP_VERSION = "44";
 export const NEWS_IMG = "/img/news/retro-v37.jpg"; // bo'lsa — xabar rasm bilan yuboriladi
 export const NEWS = `🕹 G'altak'da yangi bo'lim — RETRO O'YINLAR!
 
