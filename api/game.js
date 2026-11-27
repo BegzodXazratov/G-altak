@@ -50,7 +50,7 @@ export default async function handler(req, res) {
   try {
     // xonalarda faqat o'yinchi o'zi kiritgan ism ishlatiladi
     let name = "";
-    if (["create", "match", "join", "rematch", "room_send"].includes(b.action)) {
+    if (["create", "match", "join", "rematch", "room_send", "tk_create", "tk_join", "tk_quick"].includes(b.action)) {
       const prof = await rpc("g_profile", { p_id: id }, false);
       if (!prof || prof.needs_name) return res.status(200).json({ error: "need_name" });
       name = prof.name;
@@ -246,6 +246,12 @@ export default async function handler(req, res) {
         out = await rpc("g_bam_submit", { p_id: room.id, p_player: id, p_score: r.score, p_chops: r.chops, p_dead: r.dead });
         break;
       }
+      // ---- Tank: 2-4 kishilik online jang (xona, raundlar, turnir jadvali) ----
+      case "tk_create": out = await rpc("g_tk_create", { p_player: id, p_name: name, p_rounds: Number(b.rounds) || 3, p_pub: false }); break;
+      case "tk_join": out = await rpc("g_tk_join", { p_id: String(b.id || ""), p_player: id, p_name: name }); break;
+      case "tk_quick": out = await rpc("g_tk_quick", { p_player: id, p_name: name }); break;
+      case "tk_start": out = await rpc("g_tk_start", { p_id: String(b.id || ""), p_player: id, p_rounds: Number(b.rounds) || 3 }); break;
+      case "tk_leave": out = await rpc("g_tk_leave", { p_id: String(b.id || ""), p_player: id }); break;
       case "lab_pos": { // joylashuv — faqat raqib ekranida ko'rsatish uchun
         const x = Number(b.x), y = Number(b.y);
         if (!Number.isFinite(x) || !Number.isFinite(y) || Math.abs(x) > 200 || Math.abs(y) > 200) return res.status(200).json({ ok: false });

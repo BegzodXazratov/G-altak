@@ -39,6 +39,13 @@ function retroWaiting(room, matching = false, invited = "") {
   const m = RETRO[room.state?.mode] || RETRO.snake;
   return waitScreen(room, { matching, invited, icon: m.icon, shareText: `${m.name}da kim ko'p ball yig'adi? 🕹`, onStart: r => show(retroGame(r.state.mode, { room: r }), false) });
 }
+// do'stlar ro'yxatidan taklif: yangi xona ochiladi va kutish ekrani ko'rsatiladi
+export async function createRetroPrivate(id, invited = "") {
+  const room = await api("create", { game: "retro", sub: id, mode: id });
+  if (!room?.id) throw new Error("Xona ochilmadi");
+  show(retroWaiting(room, false, invited));
+  return room;
+}
 export function openRetroRoom(room, matching = false) {
   if (room.status === "playing" || room.status === "done") return show(retroGame(room.state?.mode || "snake", { room }));
   show(retroWaiting(room, matching));
@@ -95,22 +102,32 @@ export function retroGame(id, opt = {}) {
     q(".rt-fire.p2")?.classList.toggle("on", !!g.controls2); size();
   }
   function modeButtons() {
+    if (opt.party) return "";
     if (online) return `<em>▶ Boshlash uchun bosing</em><small>Raqib bilan aynan bir xil o'yin — kim ko'p ball yig'sa yutadi</small>`;
     const modes = g.modes || [{ id: "solo", label: "▶ Yolg'iz o'ynash" }];
     return `<div class="rt-modes">${modes.map(m => `<button data-mode="${m.id}">${esc(m.label)}</button>`).join("")}
-      <button data-duel="create">👥 Do'st bilan bellashuv</button><button data-duel="match">⚡ Tasodifiy raqib bilan</button></div>`;
+      ${id === "tank" ? `<button data-party="create">🌐 Online jang: do'stlar bilan (2–4)</button><button data-party="quick">⚡ Tasodifiy online jang</button>`
+        : `<button data-duel="create">👥 Do'st bilan bellashuv</button><button data-duel="match">⚡ Tasodifiy raqib bilan</button>`}</div>`;
   }
   function bindModes() {
     root.querySelectorAll("[data-mode]").forEach(b => b.onclick = e => { e.stopPropagation(); startGame(b.dataset.mode); });
     root.querySelectorAll("[data-duel]").forEach(b => b.onclick = e => { e.stopPropagation(); duel(id, b.dataset.duel); });
+    root.querySelectorAll("[data-party]").forEach(b => b.onclick = e => { e.stopPropagation(); import("./tankparty.js").then(m => b.dataset.party === "quick" ? m.tkQuick() : m.tkCreate()); });
   }
   function pause(on) {
+    if (opt.party) return; // online jangda pauza yo'q
     if (on && state === "play") { state = "pause"; g.joy = g.joy2 = null; msg(`<b>⏸ Pauza</b><span>Davom ettirish uchun ekranni bosing</span>`); }
     else if (!on && state === "pause") { state = "play"; last = 0; msg(""); }
   }
   async function gameOver() {
     state = "over";
     if (online) return duelOver();
+    if (opt.party) {
+      msg(`${g.finalHtml || "<b>Jang tugadi</b>"}<div class="rt-mbtn"><button data-again>🔁 Yangi jang</button><button data-menu>Menyu</button></div>`);
+      q("[data-again]").onclick = e => { e.stopPropagation(); import("./tankparty.js").then(m => m.tkCreate()); };
+      q("[data-menu]").onclick = e => { e.stopPropagation(); home(); };
+      return;
+    }
     if (g.duo) { // 2 kishilik o'yin: g'olib e'lon qilinadi, rekordga yozilmaydi
       msg(`<b>🏆 ${esc(g.winner || "G'olib")} yutdi!</b><span>${esc(g.info || "")}</span>
         <div class="rt-mbtn"><button data-again>↻ Yana o'ynash</button><button data-menu>Rejim tanlash</button></div>`);
@@ -263,8 +280,8 @@ export function retroGame(id, opt = {}) {
     busy: true, act: "retro:" + id,
     render() {
       alive = true;
-      g = meta.make(R); if (online) delete g.modes; g.init();
-      app().innerHTML = header(online ? `${meta.icon} ${meta.name} · bellashuv` : `${meta.icon} ${meta.name}`,
+      g = opt.party ? opt.party.make(R) : meta.make(R); if (online) delete g.modes; g.init();
+      app().innerHTML = header(opt.party ? "🪖 Tank jangi" : online ? `${meta.icon} ${meta.name} · bellashuv` : `${meta.icon} ${meta.name}`,
         `<span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span><button class="rt-ib" data-pause aria-label="Pauza">⏸</button><button class="rt-ib" data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button><button class="rt-ib" data-ctl aria-label="Boshqaruv turi">${padMode() ? "👆" : "🎮"}</button>`) + `
         <div class="rt-dev${padMode() ? " pad" : ""}">
           <div class="rt-screen"><canvas></canvas><div class="rt-info"></div><div class="rt-banner"></div>
@@ -284,7 +301,7 @@ export function retroGame(id, opt = {}) {
       cv = q(".rt-screen canvas");
       bind(); bindModes();
       raf = requestAnimationFrame(loop);
-      if (meta.flat) { stage = makeStage2D(cv, g, meta.pal, meta.stage || {}); size(); }
+      if (meta.flat) { stage = makeStage2D(cv, g, meta.pal, opt.party ? { draw: opt.party.draw } : meta.stage || {}); size(); if (opt.party) startGame("solo"); }
       else loadThree().then(() => {
         if (!alive) return;
         try { stage = makeStage(cv, g, meta.pal, meta.stage || {}); size(); }

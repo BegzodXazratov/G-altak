@@ -227,7 +227,7 @@ export function waitScreen(room, { matching = false, icon = "🎮", invited = ""
         </div>`;
       bindBack();
       app().querySelector("[data-share]").onclick = () => shareInvite(room.id, shareText);
-      app().querySelector("[data-online]").onclick = () => nav.friends?.({ game: room.game });
+      app().querySelector("[data-online]").onclick = () => nav.friends?.({ game: room.game, sub: room.state?.mode });
       app().querySelector("[data-cancel]").onclick = () => back();
       timer = setInterval(async () => {
         if (matching) { dots = (dots + 1) % 4; const wt = document.getElementById("wt"); if (wt) wt.textContent = "Sizga mos raqib qidiryapmiz" + ".".repeat(dots); }

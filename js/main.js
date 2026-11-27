@@ -178,10 +178,11 @@ function onlineScreen() {
   }
 }
 // tanlangan o'yin uchun do'stga taklif: xona ochiladi, taklif yuboriladi (o'yin qayta so'ralmaydi)
-async function startInvite(h, name, game) {
+async function startInvite(h, name, game, sub) {
   const timed = game === "soz" || game === "gugurt" || game === "mol", secs = timed ? gameSeconds(game) : 0;
   try {
-    const room = await ({ shashka: newShashka, soz: newSoz, gugurt: newGug, kim: newKim, shch: newShch, chess: newChess, arch: newArch, mol: newMol, bambuk: newBam, xo: newXo, lab: newLab })[game](name);
+    const room = await ({ shashka: newShashka, soz: newSoz, gugurt: newGug, kim: newKim, shch: newShch, chess: newChess, arch: newArch, mol: newMol, bambuk: newBam, xo: newXo, lab: newLab,
+      retro: async n => (await import("./retro.js")).createRetroPrivate(sub || "snake", n) })[game](name);
     const r = await api("invite", { h, game, room: room.id, seconds: secs });
     if (r.ok) { haptic("ok"); return; }
     toast(r.error === "offline" ? `${name} hozir onlayn emas` : r.error === "busy" ? `${name} hozir boshqa o'yinda — keyinroq chaqiring` : r.error === "blocked_by_me" ? `${name} bloklangan — avval «Do'stlar» bo'limidan blokdan chiqaring`
