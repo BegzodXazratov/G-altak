@@ -147,7 +147,7 @@ const P = { 7: "#4a5a8a", 8: "#e8ecff", 9: "#9aa3c0" };
 export const RETRO = {
   snake: { name: "Ilon", icon: "🐍", make: snakeN, about: "Nokia'dagidek: bosqichma-bosqich labirintlar", flat: true, stage: { draw: drawSnake } },
   bounce2: { name: "Koptok", icon: "🔴", make: bounce2, about: "Sarguzasht: halqalardan o'tib, darvozaga yeting", flat: true, stage: { draw: drawBounce, fill: true } },
-  diamond: { name: "Diamond Rush", icon: "💎", make: diamond, about: "Ma'baddagi olmoslar, toshlar va tuzoqlar", flat: true, stage: { draw: drawDiamond, fill: true } },
+  diamond: { name: "Diamond Rush", icon: "💎", make: diamond, about: "Ma'baddagi olmoslar, toshlar va tuzoqlar", stage: { mod: "./diamond3d.js", fill: true } },
   rally: { name: "Poyga", icon: "🏎", make: rally, about: "Trassada 3 ta raqib bilan poyga", flat: true, stage: { draw: drawRally, fill: true } },
   tank: { name: "Tank", icon: "🪖", make: tank, about: "Bosqichlar yoki do'st bilan 1 telefonda", flat: true, stage: { draw: drawTank } },
   space: { name: "Kosmik hujum", icon: "🚀", make: space, about: "Dushman kemalarini uring", stage: { sky: "#03030c", floor: "#0b0b1f", ground: "#03030c", grid: false, tilt: 26 },

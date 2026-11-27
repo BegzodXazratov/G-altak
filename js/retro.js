@@ -300,7 +300,12 @@ export function retroGame(id, opt = {}) {
       cv = q(".rt-screen canvas");
       bind(); bindModes();
       raf = requestAnimationFrame(loop);
-      if (meta.flat) { stage = makeStage2D(cv, g, meta.pal, opt.party ? { draw: opt.party.draw } : meta.stage || {}); size(); if (opt.party) startGame("solo"); }
+      if (meta.stage?.mod) import(meta.stage.mod).then(m => { // haqiqiy 3D sahna (Diamond Rush)
+        if (!alive) return;
+        try { stage = m.makeStage(cv, g, opt.party ? { mySlot: opt.party.room?.me?.slot } : null); size(); if (opt.party) startGame("solo"); }
+        catch (e) { console.error(e); toast("3D grafika ochilmadi — telefoningiz WebGL'ni qo'llamasligi mumkin"); }
+      });
+      else if (meta.flat) { stage = makeStage2D(cv, g, meta.pal, opt.party ? { draw: opt.party.draw } : meta.stage || {}); size(); if (opt.party) startGame("solo"); }
       else loadThree().then(() => {
         if (!alive) return;
         try { stage = makeStage(cv, g, meta.pal, meta.stage || {}); size(); }

@@ -597,20 +597,23 @@ export const DR_LEVELS = [
     "#*  ^^^   +*#",
     "#####X#######"] },
 ];
-export function diamond(R) {
+export function diamond(R, opt = {}) {
   const g = { W: 9, H: 13, rate: 60, score: 0, over: false, held: new Set(), action: { icon: "↻", label: "Qayta" }, tap() {}, noFire2: true };
+  // jonli rejim: hamma bitta ma'badda; olmos/kalit/eshik/tosh o'zgarishlari voqea sifatida boshqalarga uzatiladi
+  const net = opt.net, live = !!net; let round = 0, ev = [], seenEv = {}, taken = new Set(), myDia = 0, ended = false, exitBy = null, peersV = [];
   let L, MW, MH, tile, obj, mons, p, dia, need, keys, lives, dead, clock, won, lastDir, msgT, cycle, base = 0, lifeTaken = new Set(), tver = 0, fx = [], lvId = 0;
   const T = { " ": 0, "#": 1, H: 2, "^": 3, D: 4, X: 5 };
   const at = (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH) ? 1 : tile[y * MW + x];
   const ob = (x, y) => obj[y * MW + x];
   function load() {
+    if (live) { round = net.room.round; L = (round - 1 + (net.room.seed >>> 0) % DR_LEVELS.length) % DR_LEVELS.length; ev = []; seenEv = {}; taken = new Set(); myDia = 0; ended = false; exitBy = null; }
     const lv = DR_LEVELS[L % DR_LEVELS.length], m = lv.map; MH = m.length; MW = m[0].length;
     if (g.score < base) base = g.score; g.score = base; lastDir = null; // qayta boshlanganda shu bosqichdagi ballar qaytariladi (olmoslarni qayta yig'ib bo'lmaydi)
     tver++; lvId++; fx = [];
     tile = new Uint8Array(MW * MH); obj = new Uint8Array(MW * MH); mons = []; dia = 0; need = 0; keys = 0; dead = 0; won = 0; clock = 0;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const c = m[y][x] || "#", k = y * MW + x; tile[k] = T[c] ?? 0;
-      if (c === "*") { obj[k] = 1; need++; } else if (c === "K") obj[k] = 2; else if (c === "O") obj[k] = 3; else if (c === "+" && !lifeTaken.has(k)) obj[k] = 4;
+      if (c === "*") { obj[k] = 1; need++; } else if (c === "+" && live) {} else if (c === "K") obj[k] = 2; else if (c === "O") obj[k] = 3; else if (c === "+" && !lifeTaken.has(k)) obj[k] = 4;
       else if (c === "S") p = { x, y, fx: x, fy: y, t: 0, d: [0, 1] };
       else if (c === "m" || c === "n") mons.push({ x, y, fx: x, fy: y, t: 0, dx: c === "m" ? 1 : 0, dy: c === "n" ? 1 : 0 });
     }
@@ -618,16 +621,27 @@ export function diamond(R) {
   g.init = () => { L = 0; cycle = 0; lives = 3; g.score = 0; base = 0; lifeTaken = new Set(); g.over = false; g.level = 1; load(); };
   const spikeUp = (x, y, c = clock) => (c + (y % 2) * 75) % 150 < 55; // juft/toq qatorlar navbatma-navbat
   const blocked = (x, y, forMon) => { const t = at(x, y); if (t === 1 || t === 2 || t === 4) return true; if (t === 5 && (forMon || dia < need)) return true; const o = ob(x, y); if (o === 3) return true; if (forMon && o) return true; return false; };
-  g.key = k => { if ({ u: 1, d: 1, l: 1, r: 1 }[k]) lastDir = k; if (k === "ok" && !dead && !won) { load(); g.banner = "↻ Bosqich qaytadan"; } }; // tiqilib qolsangiz — bosqichni qayta boshlash
+  g.key = k => { if ({ u: 1, d: 1, l: 1, r: 1 }[k]) lastDir = k; if (k === "ok" && !dead && !won) { if (live) { respawn(); g.banner = "↻ Boshlanish joyiga qaytdingiz"; } else { load(); g.banner = "↻ Bosqich qaytadan"; } } }; // tiqilib qolsangiz — bosqichni qayta boshlash
+  function respawn() { const m = DR_LEVELS[L % DR_LEVELS.length].map; for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) if (m[y][x] === "S") p = { x, y, fx: x, fy: y, t: 0, d: [0, 1] }; }
+  // voqealarni qo'llash (o'zimizniki ham, boshqalarniki ham) — takroran qo'llansa ham xavfsiz
+  function applyEv(e, mine) {
+    const [k, a, b] = e;
+    if (k === "g") { if (!taken.has(a)) { taken.add(a); obj[a] = 0; dia = taken.size; if (mine) myDia++; else fx.push({ k: "gem", x: a % MW, y: (a / MW) | 0, t: clock }); if (dia === need) { g.banner = "✨ Chiqish ochildi!"; R.beep("bonus"); } } }
+    else if (k === "k") { if (obj[a] === 2) obj[a] = 0; }
+    else if (k === "d") { if (tile[a] === 4) { tile[a] = 0; tver++; } }
+    else if (k === "b") { if (obj[a] === 3) { obj[a] = 0; if (tile[b] === 2) { tile[b] = 0; tver++; } else obj[b] = 3; } }
+  }
+  const emit = e => { ev.push(e); applyEv(e, true); };
   const DV = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] };
   function tryMove(d) {
     p.d = d; const nx = p.x + d[0], ny = p.y + d[1], t = at(nx, ny), o = obj[ny * MW + nx];
     if (t === 1 || t === 2) return;
-    if (t === 4) { if (keys > 0) { keys--; tile[ny * MW + nx] = 0; tver++; fx.push({ k: "door", x: nx, y: ny, t: clock }); R.beep("bonus"); R.buzz("ok"); } else if (!msgT) { g.banner = "🔒 Kalit kerak!"; msgT = 90; } return; }
+    if (t === 4) { if (keys > 0) { keys--; if (live) emit(["d", ny * MW + nx]); tile[ny * MW + nx] = 0; tver++; fx.push({ k: "door", x: nx, y: ny, t: clock }); R.beep("bonus"); R.buzz("ok"); } else if (!msgT) { g.banner = "🔒 Kalit kerak!"; msgT = 90; } return; }
     if (t === 5 && dia < need) { if (!msgT) { g.banner = `💎 Yana ${need - dia} ta olmos yig'ing`; msgT = 90; } return; }
     if (o === 3) { // toshni itarish
       const bx = nx + d[0], by = ny + d[1], bt = at(bx, by);
       if (bt === 1 || bt === 4 || bt === 5 || bt === 3 || obj[by * MW + bx] || mons.some(m => m.x === bx && m.y === by)) return;
+      if (live) { emit(["b", ny * MW + nx, by * MW + bx]); if (bt === 2) { fx.push({ k: "dust", x: bx, y: by, t: clock }); R.beep("eat"); } p.fx = p.x; p.fy = p.y; p.x = nx; p.y = ny; p.t = 9; return; }
       obj[ny * MW + nx] = 0;
       if (bt === 2) { tile[by * MW + bx] = 0; tver++; fx.push({ k: "dust", x: bx, y: by, t: clock }); R.beep("eat"); R.buzz("light"); } else obj[by * MW + bx] = 3;
     }
@@ -635,12 +649,42 @@ export function diamond(R) {
   }
   function arrive() {
     const k = p.y * MW + p.x, o = obj[k];
-    if (o === 1) { obj[k] = 0; dia++; g.score += 50; fx.push({ k: "gem", x: p.x, y: p.y, t: clock }); R.beep("eat"); R.buzz("light"); if (dia === need) { g.banner = "✨ Chiqish ochildi!"; R.beep("bonus"); } }
+    if (live && o === 1) { emit(["g", k]); fx.push({ k: "gem", x: p.x, y: p.y, t: clock }); R.beep("eat"); R.buzz("light"); }
+    else if (live && o === 2) { emit(["k", k]); keys++; fx.push({ k: "key", x: p.x, y: p.y, t: clock }); R.beep("bonus"); }
+    else if (o === 1) { obj[k] = 0; dia++; g.score += 50; fx.push({ k: "gem", x: p.x, y: p.y, t: clock }); R.beep("eat"); R.buzz("light"); if (dia === need) { g.banner = "✨ Chiqish ochildi!"; R.beep("bonus"); } }
     else if (o === 2) { obj[k] = 0; keys++; fx.push({ k: "key", x: p.x, y: p.y, t: clock }); g.score += 20; R.beep("bonus"); }
     else if (o === 4) { obj[k] = 0; lifeTaken.add(k); lives++; g.score += 20; R.beep("bonus"); g.banner = "❤️ +1 jon"; }
+    if (live && at(p.x, p.y) === 5) { if (!exitBy && dia >= need) { exitBy = net.mySlot; ev.push(["x"]); R.beep("bonus"); R.buzz("ok"); g.banner = "🏆 Siz birinchi chiqdingiz! +2"; } return; }
     if (at(p.x, p.y) === 5) { won = 70; g.score += 300 * g.level + lives * 20; R.beep("bonus"); R.buzz("ok"); }
   }
+  function liveTick() {
+    const room = net.room;
+    if (room.status === "done") { g.over = true; g.finalHtml = opt.finalHtml?.(room, net.mySlot) || ""; return true; }
+    if (room.round !== round) { load(); g.banner = `${round}-raund: ${DR_LEVELS[L].name}`; return true; }
+    // boshqalarning voqealari va joylashuvi
+    peersV = [];
+    for (const pl of net.others()) {
+      const st = net.peers[pl.slot]?.st; if (!st || st.r !== round) continue;
+      const e = st.e || [], from = seenEv[pl.slot] || 0;
+      for (let i = from; i < e.length; i++) { if (e[i][0] === "x") { if (exitBy == null) { exitBy = pl.slot; g.banner = `🏁 ${pl.name} birinchi chiqdi!`; } } else applyEv(e[i], false); }
+      seenEv[pl.slot] = e.length;
+      const q = net.pos(pl.slot); if (q && net.fresh(pl.slot)) peersV.push({ slot: pl.slot, name: pl.name, x: q.x, y: q.y, d: st.d || [0, 1], moving: !!st.m, dead: !!st.dd });
+    }
+    const pp = pos(p, 9);
+    net.step({ r: round, x: +pp.x.toFixed(2), y: +pp.y.toFixed(2), d: p.d, m: p.t > 0 ? 1 : 0, dd: dead ? 1 : 0, n: myDia, e: ev });
+    if (exitBy != null && !ended) {
+      ended = true; const pts = { [net.mySlot]: myDia };
+      for (const pl of net.others()) pts[pl.slot] = net.peers[pl.slot]?.st?.n || 0;
+      pts[exitBy] = (pts[exitBy] || 0) + 2;
+      if (net.leader()) net.submit(round, { pts, winner: exitBy });
+    }
+    const mine = room.players.find(q => q.slot === net.mySlot); g.score = mine?.pts || 0;
+    return false;
+  }
   g.tick = () => {
+    if (live && liveTick()) return;
+    if (live && ended) { clock++; return; }
+    if (live && dead) { if (--dead === 0) respawn(); return; }
     if (msgT) msgT--;
     if (dead) { if (--dead === 0) { lives--; if (lives <= 0) { g.over = true; return; } load(); } return; }
     if (won) { if (--won === 0) { base = g.score; lifeTaken = new Set(); L++; g.level++; if (L % DR_LEVELS.length === 0) cycle++; load(); g.banner = `${g.level}-bosqich: ${DR_LEVELS[L % DR_LEVELS.length].name}`; } return; }
@@ -667,8 +711,8 @@ export function diamond(R) {
   };
   function die() { dead = 60; fx.push({ k: "hurt", x: p.x, y: p.y, t: clock }); R.beep("die"); R.buzz("error"); }
   const pos = (o, dur) => { const f = o.t / dur; return { x: o.x + (o.fx - o.x) * f, y: o.y + (o.fy - o.y) * f }; };
-  Object.defineProperty(g, "info", { get: () => `${g.level}-bosqich · 💎 ${dia}/${need} · 🗝 ${keys} · ❤️ ${lives}` });
-  g.view = () => ({ MW, MH, tile, obj, mons, p, pp: pos(p, 9), mp: mons.map(m => pos(m, Math.max(9, 18 - cycle * 3))), dia, need, clock, spikeUp, dead, won, name: DR_LEVELS[L % DR_LEVELS.length].name, tver, lvId, fx: (fx = fx.filter(f => clock - f.t < 60)), keys });
+  Object.defineProperty(g, "info", { get: () => live ? `${round}/${net.room.rounds}-raund · 💎 siz: ${myDia} · jami ${dia}/${need}${keys ? " · 🗝 " + keys : ""}` : `${g.level}-bosqich · 💎 ${dia}/${need} · 🗝 ${keys} · ❤️ ${lives}` });
+  g.view = () => ({ MW, MH, tile, obj, mons, p, pp: pos(p, 9), mp: mons.map(m => pos(m, Math.max(9, 18 - cycle * 3))), dia, need, clock, spikeUp, dead, won, name: DR_LEVELS[L % DR_LEVELS.length].name, tver, lvId, fx: (fx = fx.filter(f => clock - f.t < 60)), keys, peers: live ? peersV : null });
   g.hint = "Barmog'ingizni ekranda suring — sayohatchi o'sha tomonga yuradi. Hamma 💎 olmoslarni yig'ing, so'ng chiqishga boring. Toshlarni itarib chuqurlarni to'ldiring, 🗝 kalit bilan eshik oching. Tikanlar chiqib-kirib turadi, ilonlarga tegmang! Tiqilib qolsangiz — ↻ tugmasi.";
   return g;
 }
@@ -900,6 +944,10 @@ const CH = [
   { d: 3, rows: ["..............", "..............", "..............", "..............", "..............", "..............", "..............", "....o....o....", "..............", "..............", "...^^.......^^"], g: "######...#####" },
   { d: 3, rows: ["................", "................", "................", "................", "................", "................", "................", "................", "........*.......", "................", ".#..x.....x...#."], g: "################" },
   { d: 3, rows: ["..............", "..............", "..............", "........L.....", ".......###....", "..............", "..............", "..............", "..............", "..............", ".............."], g: "##B#####B#####" },
+  { d: 1, rows: ["............", "............", "............", "............", "............", "....c..c....", "...c....c...", "..c......c..", "............", "............", "............"], g: "############" },
+  { d: 2, rows: ["..............", "..............", "..............", "..............", "..............", "......o.......", "..............", "..............", "..............", "....P.........", ".............."], g: "###........###" },
+  { d: 2, rows: ["..............", "..............", "..............", "..............", "..............", "..............", "..............", "..............", "....w....w....", "..............", "..c.c.c.c.c.c."], g: "##############" },
+  { d: 3, rows: ["................", "................", "................", "...........o....", "................", "..........P.....", "................", "....P...........", "................", "................", ".^^^^^^^^^^^^^^."], g: "################" },
   { d: 0, k: "check", rows: ["......", "......", "......", "......", "......", "......", "......", "......", "......", "......", "...C.."], g: "######" },
   { d: 0, k: "exit", rows: [".........#", ".........#", ".........#", ".........#", ".........#", ".........#", ".........#", ".........#", ".........#", "......E..#", "......E..#"], g: "##########" },
 ];
@@ -908,7 +956,7 @@ export function bounce2(R, opt = {}) {
   const net = opt.net, live = !!net; // jonli rejim: hammaga bir xil bosqich, kim birinchi darvozaga yetadi
   let round = 0, raceT = 0, myFin = 0, firstFin = 0, ended = false, ghosts = [];
   const GR = .016, JUMP = .335, SPRING = .5, RAD = .42, VMAX = .11;
-  let map, LW, ball, ents, rings, got, lives, dead, done, check, roll, coyote, buffer;
+  let map, LW, ball, ents, rings, got, lives, dead, done, check, roll, coyote, buffer, plats = [], parts = [], exitCol = -1, combo = 0, comboT = 0, airJumps = 1, squash = 0, wasGround = false;
   const LH = 14;
   function gen() {
     const rnd = live ? net.rng(net.room.round) : R.rnd, lvl = live ? Math.min(3, 1 + net.room.round) : g.level;
@@ -917,15 +965,19 @@ export function bounce2(R, opt = {}) {
     seq.push(CH.find(c => c.k === "exit"));
     const rows = Array.from({ length: LH }, () => []);
     for (const c of seq) { for (let y = 0; y < 11; y++) rows[y].push(...c.rows[y]); for (let y = 11; y < LH; y++) rows[y].push(...[...c.g].map(ch => y === 11 ? ch : ch === "B" ? "#" : ch)); }
-    LW = rows[0].length; map = rows; ents = []; rings = 0; got = 0;
+    LW = rows[0].length; map = rows; ents = []; rings = 0; got = 0; plats = []; parts = [];
     for (let y = 0; y < LH; y++) for (let x = 0; x < LW; x++) {
       const c = map[y][x];
       if (c === "S") { check = { x: x + .5, y: y + 1 - RAD }; map[y][x] = "."; }
       if (c === "x") { ents.push({ x: x + .5, y: y + .6, vx: .035 + g.level * .004, r: .38 }); map[y][x] = "."; }
+      if (c === "w") { ents.push({ x: x + .5, y: y + .5, y0: y + .5, vx: 0, r: .36, fly: true, ph: x }); map[y][x] = "."; } // ko'rshapalak: tepada-pastda uchadi
+      if (c === "P") { plats.push({ x: x, y: y, w: 2.2, x0: x, range: 3, ph: x * .7, dx: 0 }); map[y][x] = "."; }
       if (c === "o") rings++;
+      if (c === "E") exitCol = x;
     }
   }
-  function spawn() { ball = { x: check.x, y: check.y, vx: 0, vy: 0, ground: false }; dead = 0; coyote = 0; buffer = 0; }
+  function spawn() { ball = { x: check.x, y: check.y, vx: 0, vy: 0, ground: false }; dead = 0; coyote = 0; buffer = 0; airJumps = 1; }
+  const puff = (x, y, n, col, sp = .08) => { for (let i = 0; i < n; i++) { const a = Math.PI * 2 * i / n + Math.random() * .4; parts.push({ x, y, vx: Math.cos(a) * sp * (.5 + Math.random()), vy: Math.sin(a) * sp * (.5 + Math.random()) - .03, t: 30 + Math.random() * 15, col }); } };
   g.init = () => { g.level = 1; g.score = 0; g.over = false; lives = 3; done = 0; roll = 0; if (live) { round = net.room.round; raceT = 0; myFin = 0; firstFin = 0; ended = false; } gen(); spawn(); };
   function liveTick() {
     const room = net.room;
@@ -946,14 +998,16 @@ export function bounce2(R, opt = {}) {
     return false;
   }
   const tileAt = (x, y) => (y < 0 ? "." : y >= LH || x < 0 || x >= LW ? (x < 0 || x >= LW ? "#" : ".") : map[y][x]);
-  const solid = (x, y) => { const c = tileAt(x, y); return c === "#" || c === "B" || (c === "E" && got < rings); };
+  const solid = (x, y) => { const c = tileAt(x, y); return c === "#" || c === "B" || (x === exitCol && got < rings && y < LH - 3); }; // yopiq darvoza — butun balandlik bo'yicha to'siq
   g.key = k => { if (k === "ok" || k === "u") buffer = 8; };
   function hit(x0, y0, x1, y1) { // to'p qutisi bilan to'qnashgan qattiq kataklar
     for (let y = Math.floor(y0); y <= Math.floor(y1 - 1e-6); y++) for (let x = Math.floor(x0); x <= Math.floor(x1 - 1e-6); x++) if (solid(x, y)) return { x, y };
     return null;
   }
-  function die() { if (dead) return; dead = 50; R.beep("die"); R.buzz("error"); }
+  let clk = 0; const raceClock = () => clk;
+  function die() { if (dead) return; dead = 50; R.beep("die"); R.buzz("error"); puff(ball.x, ball.y, 16, "#ff4040", .1); }
   g.tick = () => {
+    clk++;
     if (live && liveTick()) return;
     if (live && (myFin || ended)) return; // marraga yetdik — boshqalarni kutamiz
     if (done) { if (--done === 0) { g.level++; gen(); spawn(); g.banner = `${g.level}-bosqich`; } return; }
@@ -968,14 +1022,24 @@ export function bounce2(R, opt = {}) {
     // sakrash
     if (b.ground) coyote = 7; else if (coyote) coyote--;
     if (buffer) buffer--;
-    if ((buffer || (g.joy && g.joy.y < -.55) || g.held.has("u")) && coyote) { b.vy = -JUMP; coyote = 0; buffer = 0; b.ground = false; R.beep("tap"); }
+    if ((buffer || (g.joy && g.joy.y < -.55 && b.ground) || g.held.has("u")) && coyote) { b.vy = -JUMP; coyote = 0; buffer = 0; b.ground = false; R.beep("tap"); }
+    else if (buffer && !coyote && airJumps > 0 && b.vy > -.2) { b.vy = -JUMP * .82; airJumps--; buffer = 0; R.beep("tap"); puff(b.x, b.y + RAD, 8, "#ffffff"); } // havoda ikkinchi sakrash
     b.vy = Math.min(.5, b.vy + GR); b.y += b.vy; b.ground = false;
     c = hit(b.x - RAD, b.y - RAD, b.x + RAD, b.y + RAD);
     if (c) {
-      if (b.vy > 0) { b.y = c.y - RAD - 1e-4; if (tileAt(c.x, c.y) === "B") { b.vy = -SPRING; R.beep("bonus"); R.buzz("light"); } else { b.vy = 0; b.ground = true; } }
+      if (b.vy > 0) { b.y = c.y - RAD - 1e-4; if (tileAt(c.x, c.y) === "B") { b.vy = -SPRING; R.beep("bonus"); R.buzz("light"); puff(b.x, b.y + RAD, 10, "#ffd23f"); } else { if (b.vy > .22) { puff(b.x, b.y + RAD, 7, "#d9c7a8", .06); squash = 8; } b.vy = 0; b.ground = true; } }
       else { b.y = c.y + 1 + RAD + 1e-4; b.vy = 0; }
     }
+    // harakatlanuvchi platformalar (ustiga tushsa ko'taradi va o'zi bilan olib yuradi)
+    for (const pl of plats) {
+      const nx = pl.x0 + Math.sin(raceClock() * .02 + pl.ph) * pl.range; pl.dx = nx - pl.x; pl.x = nx;
+      if (b.vy >= 0 && b.x > pl.x - .3 && b.x < pl.x + pl.w + .3 && b.y + RAD >= pl.y - .05 && b.y + RAD - b.vy <= pl.y + .25) { b.y = pl.y - RAD; if (b.vy > .22) squash = 6; b.vy = 0; b.ground = true; b.x += pl.dx; }
+    }
+    if (b.ground) airJumps = 1;
     roll += b.vx / RAD;
+    if (exitCol >= 0 && got >= rings && b.x > exitCol + .2 && !done && !(live && myFin)) { // darvozadan o'tdi (ustidan sakrasa ham)
+      if (live) { myFin = raceT; R.beep("bonus"); R.buzz("ok"); g.banner = "🏁 Marraga yetdingiz!"; return; }
+      done = 80; g.score += 500 * g.level + lives * 100; R.beep("bonus"); R.buzz("ok"); return; }
     if (b.y > LH + 1) return die();
     // tikanlar va buyumlar
     for (let y = Math.floor(b.y - RAD); y <= Math.floor(b.y + RAD); y++) for (let x = Math.floor(b.x - RAD); x <= Math.floor(b.x + RAD); x++) {
@@ -983,21 +1047,30 @@ export function bounce2(R, opt = {}) {
       if (t === "^" && o(x + .12, y + .45, x + .88, y + 1)) return die();
       if (t === "v" && o(x + .12, y, x + .88, y + .55)) return die();
       if (t === "o" && b.x > x + .1 && b.x < x + .9 && b.y > y - .1 && b.y < y + 1.1) { map[y][x] = "Q"; got++; g.score += 50; R.beep("bonus"); R.buzz("ok"); if (got === rings) g.banner = "✨ Darvoza ochildi!"; }
-      if (t === "*" && o(x + .2, y + .2, x + .8, y + .8)) { map[y][x] = "."; g.score += 20; R.beep("eat"); }
+      if (t === "*" && o(x + .2, y + .2, x + .8, y + .8)) { map[y][x] = "."; g.score += 20; R.beep("eat"); puff(x + .5, y + .5, 8, "#4fd6ff"); }
+      if (t === "c" && o(x + .25, y + .25, x + .75, y + .75)) { map[y][x] = "."; combo = comboT > 0 ? combo + 1 : 1; comboT = 50; g.score += 10 * combo; R.beep("eat"); puff(x + .5, y + .5, 6, "#ffd23f", .05); if (combo >= 3) g.banner = `🔥 Kombo ×${combo}!`; }
       if (t === "L" && o(x + .2, y + .2, x + .8, y + .8)) { map[y][x] = "."; lives++; g.score += 20; R.beep("bonus"); g.banner = "❤️ +1 jon"; }
       if (t === "C" && check.cx !== x) { check = { x: x + .5, y: y + 1 - RAD, cx: x }; R.beep("bonus"); g.banner = "🚩 Nazorat nuqtasi"; }
       if (t === "E" && got >= rings) { if (live) { myFin = raceT; R.beep("bonus"); R.buzz("ok"); g.banner = "🏁 Marraga yetdingiz!"; return; } done = 80; g.score += 500 * g.level + lives * 100; R.beep("bonus"); R.buzz("ok"); return; }
     }
     // dushmanlar
     for (const e of ents) {
-      const nx = e.x + e.vx, fx = Math.floor(nx + Math.sign(e.vx) * e.r), fy = Math.floor(e.y);
-      if (solid(fx, fy) || !solid(fx, fy + 1) || tileAt(fx, fy) === "^") e.vx = -e.vx; else e.x = nx;
-      if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + RAD - .06) return die();
+      if (e.dead) continue;
+      if (e.fly) e.y = e.y0 + Math.sin(raceClock() * .05 + e.ph) * 1.6;
+      else { const nx = e.x + e.vx, fx = Math.floor(nx + Math.sign(e.vx) * e.r), fy = Math.floor(e.y);
+        if (solid(fx, fy) || !solid(fx, fy + 1) || tileAt(fx, fy) === "^") e.vx = -e.vx; else e.x = nx; }
+      if (Math.hypot(e.x - b.x, e.y - b.y) < e.r + RAD - .06) {
+        if (b.vy > .04 && b.y < e.y - .15) { e.dead = true; b.vy = -JUMP * .75; airJumps = 1; g.score += 50; R.beep("bonus"); R.buzz("ok"); puff(e.x, e.y, 14, "#b9a3ff", .1); g.banner = "💥 Ustidan bosdingiz! +50"; } // ustidan sakrab yo'q qilish
+        else return die();
+      }
     }
+    ents = ents.filter(e => !e.dead);
+    if (comboT) comboT--; if (squash) squash--;
+    for (const q of parts) { q.x += q.vx; q.y += q.vy; q.vy += .006; q.t--; } parts = parts.filter(q => q.t > 0);
   };
   Object.defineProperty(g, "info", { get: () => live ? `${round}/${net.room.rounds}-bosqich · ⭕ ${got}/${rings}${myFin ? " · 🏁 marrada" : ""}` : `${g.level}-bosqich · ⭕ ${got}/${rings} · ❤️ ${lives}` });
-  g.view = () => ({ map, LW, LH, ball, ents, rings, got, roll, dead, done, check, RAD, ghosts });
-  g.hint = "Barmog'ingizni ekranga qo'yib chapga-o'ngga suring — koptok yumalaydi. Yuqoriga siltang yoki ⤒ tugmasini bosing — sakraydi. Hamma ⭕ halqalardan o'ting, shunda oxiridagi darvoza ochiladi. Tikanlar va tikanli dushmanlardan ehtiyot bo'ling!";
+  g.view = () => ({ map, LW, LH, ball, ents, rings, got, roll, dead, done, check, RAD, ghosts: live ? ghosts : null, plats, parts, squash });
+  g.hint = "Barmog'ingizni ekranga qo'yib chapga-o'ngga suring — koptok yumalaydi. Ekranga tegsangiz yoki ⤒ — sakraydi, havoda yana bir marta — ikkinchi sakrash! Dushmanlarning ustiga sakrab tushib yo'q qiling, tangalarni ketma-ket yig'ib kombo qiling. Hamma ⭕ halqalardan o'ting, shunda oxiridagi darvoza ochiladi. Tikanlar va tikanli dushmanlardan ehtiyot bo'ling!";
   return g;
 }
 export function drawBounce(ctx, g, w, h, t) {
@@ -1036,6 +1109,11 @@ export function drawBounce(ctx, g, w, h, t) {
       const cx = px + s / 2, cy = py + s / 2 + Math.sin(t * 3 + x) * s * .06;
       ctx.fillStyle = "#4fd6ff"; ctx.beginPath(); ctx.moveTo(cx, cy - s * .3); ctx.lineTo(cx + s * .22, cy); ctx.lineTo(cx, cy + s * .3); ctx.lineTo(cx - s * .22, cy); ctx.fill();
       ctx.fillStyle = "#c8f4ff"; ctx.beginPath(); ctx.moveTo(cx, cy - s * .3); ctx.lineTo(cx + s * .08, cy); ctx.lineTo(cx, cy + s * .3); ctx.lineTo(cx - s * .22, cy); ctx.fill();
+    } else if (c === "c") { // tanga: aylanadi
+      const cx = px + s / 2, cy = py + s / 2, k = Math.abs(Math.cos(t * 4 + x * .7));
+      ctx.fillStyle = "#c98a0a"; ctx.beginPath(); ctx.ellipse(cx, cy, s * .24 * k + 1, s * .24, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "#ffd23f"; ctx.beginPath(); ctx.ellipse(cx, cy, s * .19 * k + .5, s * .19, 0, 0, 7); ctx.fill();
+      ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.fillRect(cx - s * .04 * k, cy - s * .12, s * .05 * k + 1, s * .1);
     } else if (c === "L") { ctx.font = `${s * .7}px Arial`; ctx.textAlign = "center"; ctx.fillText("❤️", px + s / 2, py + s * .78 + Math.sin(t * 4) * s * .05); ctx.textAlign = "start"; }
     else if (c === "C") {
       const on = v.check.cx === x; ctx.fillStyle = "#6b4a2a"; ctx.fillRect(px + s * .45, py - s * .6, s * .1, s * 1.6);
@@ -1045,7 +1123,8 @@ export function drawBounce(ctx, g, w, h, t) {
       const open = v.got >= v.rings;
       ctx.fillStyle = "#5a3a1a"; ctx.fillRect(px - s * .1, py - s * .15, s * 1.2, s * .2); ctx.fillRect(px - s * .1, py, s * .15, s * 2); ctx.fillRect(px + s * .95, py, s * .15, s * 2);
       if (open) { const gl = ctx.createLinearGradient(px, py, px + s, py); gl.addColorStop(0, "rgba(255,230,120,.2)"); gl.addColorStop(.5, `rgba(255,240,170,${.6 + .2 * Math.sin(t * 6)})`); gl.addColorStop(1, "rgba(255,230,120,.2)"); ctx.fillStyle = gl; ctx.fillRect(px + s * .05, py, s * .9, s * 2); }
-      else { ctx.fillStyle = "#8b8f99"; for (let k = 0; k < 4; k++) ctx.fillRect(px + s * (.12 + k * .22), py, s * .08, s * 2); ctx.fillStyle = "#6d717b"; ctx.fillRect(px, py + s * .9, s, s * .12); }
+      else { ctx.fillStyle = "#8b8f99"; for (let k = 0; k < 4; k++) ctx.fillRect(px + s * (.12 + k * .22), py, s * .08, s * 2); ctx.fillStyle = "#6d717b"; ctx.fillRect(px, py + s * .9, s, s * .12);
+        ctx.fillStyle = "rgba(160,170,190,.25)"; for (let k = 0; k < 4; k++) ctx.fillRect(px + s * (.12 + k * .22), Y(0), s * .05, py - Y(0)); } // yuqorigacha ko'rinmas devor
     }
   }
   const ring = ([px, py, taken], half) => { // vertikal halqa: orqa yarmi to'pdan oldin, oldingi yarmi keyin chiziladi
@@ -1054,7 +1133,19 @@ export function drawBounce(ctx, g, w, h, t) {
     if (!half && !taken) { ctx.strokeStyle = "rgba(255,255,255,.6)"; ctx.lineWidth = s * .04; ctx.beginPath(); ctx.ellipse(px + s / 2 - s * .03, py + s / 2, s * .13, s * .5, 0, Math.PI * .7, Math.PI * 1.2); ctx.stroke(); }
   };
   ringBack.forEach(r => ring(r, false));
-  for (const e of v.ents) { // tikanli dushman
+  for (const pl of v.plats || []) { // harakatlanuvchi platforma
+    const px = X(pl.x), py = Y(pl.y);
+    ctx.fillStyle = "rgba(0,0,0,.2)"; rr(ctx, px + s * .06, py + s * .1, pl.w * s, s * .42, s * .12); ctx.fill();
+    const gr = ctx.createLinearGradient(0, py, 0, py + s * .4); gr.addColorStop(0, "#9be15d"); gr.addColorStop(.25, "#55b34a"); gr.addColorStop(.3, "#8a5a2b"); gr.addColorStop(1, "#5e3a18");
+    ctx.fillStyle = gr; rr(ctx, px, py, pl.w * s, s * .4, s * .12); ctx.fill();
+  }
+  for (const e of v.ents) { if (e.fly) { // ko'rshapalak
+      const cx = X(e.x), cy = Y(e.y), r = e.r * s, fl = Math.sin(t * 18 + e.ph) * .6;
+      ctx.fillStyle = "#3b2b55"; for (const sd of [-1, 1]) { ctx.beginPath(); ctx.moveTo(cx, cy); ctx.quadraticCurveTo(cx + sd * r * 1.6, cy - r * (1 + fl), cx + sd * r * 2.1, cy + r * .2); ctx.quadraticCurveTo(cx + sd * r * 1.2, cy + r * .1, cx, cy + r * .2); ctx.fill(); }
+      ctx.fillStyle = "#5b4a7a"; ctx.beginPath(); ctx.arc(cx, cy, r * .7, 0, 7); ctx.fill();
+      ctx.fillStyle = "#ffe14a"; ctx.beginPath(); ctx.arc(cx - r * .25, cy - r * .1, r * .15, 0, 7); ctx.arc(cx + r * .25, cy - r * .1, r * .15, 0, 7); ctx.fill();
+      continue; }
+    // tikanli dushman
     const cx = X(e.x), cy = Y(e.y), r = e.r * s;
     ctx.save(); ctx.translate(cx, cy); ctx.rotate(t * 3 * Math.sign(e.vx));
     ctx.fillStyle = "#3b2f4f"; for (let k = 0; k < 8; k++) { ctx.rotate(Math.PI / 4); ctx.beginPath(); ctx.moveTo(-r * .3, -r * .8); ctx.lineTo(0, -r * 1.35); ctx.lineTo(r * .3, -r * .8); ctx.fill(); }
@@ -1073,14 +1164,17 @@ export function drawBounce(ctx, g, w, h, t) {
   }
   // koptok
   if (!(v.dead && (v.dead >> 2) % 2)) {
-    const cx = X(b.x), cy = Y(b.y), r = v.RAD * s * (v.dead ? 1 + (50 - v.dead) * .01 : 1);
+    const sq = (v.squash || 0) / 8, cx = X(b.x), cy = Y(b.y) + sq * v.RAD * s * .18, r = v.RAD * s * (v.dead ? 1 + (50 - v.dead) * .01 : 1);
+    ctx.save(); ctx.translate(cx, cy); ctx.scale(1 + sq * .22, 1 - sq * .2); ctx.translate(-cx, -cy); // tushganda yassilanadi
     ctx.fillStyle = "rgba(0,0,0,.18)"; ctx.beginPath(); ctx.ellipse(cx, cy + r * .95, r * .8, r * .2, 0, 0, 7); ctx.fill();
     const gr = ctx.createRadialGradient(cx - r * .35, cy - r * .4, r * .1, cx, cy, r); gr.addColorStop(0, "#ff8f8f"); gr.addColorStop(.45, "#ef2b2b"); gr.addColorStop(1, "#8f0f12");
     ctx.fillStyle = gr; ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.fill();
     ctx.save(); ctx.beginPath(); ctx.arc(cx, cy, r, 0, 7); ctx.clip(); ctx.strokeStyle = "rgba(255,255,255,.25)"; ctx.lineWidth = r * .18; // aylanayotgan chiziq
     ctx.beginPath(); ctx.ellipse(cx, cy, Math.abs(Math.cos(v.roll)) * r, r, 0, 0, 7); ctx.stroke(); ctx.restore();
     ctx.fillStyle = "rgba(255,255,255,.7)"; ctx.beginPath(); ctx.ellipse(cx - r * .38, cy - r * .42, r * .22, r * .14, -.6, 0, 7); ctx.fill();
+    ctx.restore();
   }
+  for (const q of v.parts || []) { ctx.globalAlpha = Math.min(1, q.t / 20); ctx.fillStyle = q.col; ctx.beginPath(); ctx.arc(X(q.x), Y(q.y), s * .07, 0, 7); ctx.fill(); } ctx.globalAlpha = 1;
   ringFront.forEach(r => ring(r, true));
   if (v.ghosts) { // jonli rejim: kim qayerda — yo'l chizig'i
     const bx = w * .2, bw = w * .6, by = 44 * s / 40;
