@@ -262,7 +262,7 @@ export default async function handler(req, res) {
         break;
       }
       case "retro_score": { // retro o'yinlar rekordi (yolg'iz o'yin; aql bovar qilmas natijalar rad etiladi)
-        const CAP = { snake: 3000, rapid: 60000, blocks: 250000 };
+        const CAP = { snake: 3000, bounce: 100000, space: 300000, race: 100000, blocks: 250000, breakout: 500000 };
         const sc = Math.floor(Number(b.score));
         if (!CAP[b.game] || !Number.isFinite(sc) || sc < 0 || sc > CAP[b.game]) return res.status(200).json({ error: "bad_score" });
         out = await rpc("g_retro_submit", { p_player: id, p_game: b.game, p_score: sc });

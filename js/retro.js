@@ -3,7 +3,7 @@
 import { app, header, bindBack, show, home, api, read, toast, haptic, load, save, esc, me } from "./core.js";
 import { RETRO, Pix } from "./retro-games.js";
 
-export const RETRO_SOON = [["Koptok", "🔴"], ["Kosmik hujum", "🚀"], ["Poyga", "🏎"], ["G'isht sindir", "🧱"]];
+export const RETRO_SOON = [["Mina", "💣"], ["Tank", "🪖"], ["Tennis", "🏓"]];
 const bestOf = id => +load("retro-best-" + id) || 0;
 const soundOn = () => load("retro-sound") !== "0";
 
@@ -62,11 +62,14 @@ export function retroGame(id) {
     const img = gctx.createImageData(W, H);
     for (let i = 0; i < W * H; i++) { const v = px.b[i]; if (!v || v === 7 || v === 9) continue; const c = parseInt(meta.pal[v].slice(1), 16); img.data[i * 4] = c >> 16; img.data[i * 4 + 1] = (c >> 8) & 255; img.data[i * 4 + 2] = c & 255; img.data[i * 4 + 3] = 255; }
     gctx.putImageData(img, 0, 0);
+    const F = px.f || [];
+    for (const [x, y, v, w, h] of F) { if (v === 9) continue; gctx.fillStyle = meta.pal[v] || "#fff"; gctx.fillRect(x, y, w, h); }
     ctx.save(); ctx.globalCompositeOperation = "lighter"; ctx.globalAlpha = .55; ctx.filter = `blur(${Math.min(18, s * 1.6)}px)`; ctx.imageSmoothingEnabled = true;
     ctx.drawImage(glow, 0, 0, cv.width, cv.height); ctx.restore();
     // 2) soyalar — kubiklar ekrandan "ko'tarilib" turgandek
     ctx.fillStyle = "rgba(0,0,0,.45)";
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) { const v = px.b[y * W + x]; if (v && v !== 9) ctx.fillRect(x * s + d, y * s + d, s - gap, s - gap); }
+    for (const [x, y, v, w, h] of F) if (v !== 9) ctx.fillRect(x * s + d, y * s + d, w * s - gap, h * s - gap);
     // 3) kubiklar: asosiy rang, tepa-chap yorug', past-o'ng to'q qirra
     for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
       const v = px.b[y * W + x]; if (!v) continue;
@@ -74,6 +77,14 @@ export function retroGame(id) {
       if (v === 9) { ctx.fillStyle = "rgba(255,255,255,.07)"; ctx.fillRect(X, Y, w, w); continue; }
       ctx.fillStyle = sh.c; ctx.fillRect(X, Y, w, w);
       if (s >= 4) { ctx.fillStyle = sh.lo; ctx.fillRect(X, Y + w - e, w, e); ctx.fillRect(X + w - e, Y, e, w); ctx.fillStyle = sh.hi; ctx.fillRect(X, Y, w - e, e); ctx.fillRect(X, Y, e, w - e); }
+    }
+    for (const [x, y, v, w0, h0] of F) { // silliq harakatlanuvchi kubiklar
+      const sh = shades[v] || shades[1], X = x * s, Y = y * s, w = w0 * s - gap, h = h0 * s - gap;
+      if (v === 9) { ctx.fillStyle = sh.c; ctx.globalAlpha = .6; ctx.fillRect(X, Y, w, h); ctx.globalAlpha = 1; continue; }
+      const ee = Math.max(1, Math.min(e, w * .25, h * .25));
+      ctx.fillStyle = sh.c; ctx.fillRect(X, Y, w, h);
+      ctx.fillStyle = sh.lo; ctx.fillRect(X, Y + h - ee, w, ee); ctx.fillRect(X + w - ee, Y, ee, h);
+      ctx.fillStyle = sh.hi; ctx.fillRect(X, Y, w - ee, ee); ctx.fillRect(X, Y, ee, h - ee);
     }
   }
 
@@ -132,16 +143,19 @@ export function retroGame(id) {
       e.preventDefault(); scr.setPointerCapture(e.pointerId);
       if (state !== "play") return press("ok");
       if (g.touch === "halves") { const r = scr.getBoundingClientRect(); side = e.clientX < r.left + r.width / 2 ? "l" : "r"; press(side); return; }
+      if (g.touch === "follow") { aimAt(e); t0 = { x: e.clientX, y: e.clientY, moved: false, follow: true }; return; }
       t0 = { x: e.clientX, y: e.clientY, moved: false };
     });
+    const aimAt = e => { const r = cv.getBoundingClientRect(); g.aim = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
     scr.addEventListener("pointermove", e => {
       if (!t0) return;
+      if (t0.follow) { aimAt(e); if (Math.abs(e.clientX - t0.x) > 8) t0.moved = true; return; }
       const dx = e.clientX - t0.x, dy = e.clientY - t0.y, st = 24;
       if (Math.max(Math.abs(dx), Math.abs(dy)) < st) return;
       const k = Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : (dy > 0 ? "d" : "u");
       g.key(k); t0 = { x: e.clientX, y: e.clientY, moved: true };
     });
-    const end = () => { if (side) { release(side); side = null; } else if (t0 && !t0.moved && state === "play") { g.key("ok"); } t0 = null; };
+    const end = () => { g.aim = null; if (side) { release(side); side = null; } else if (t0 && !t0.moved && state === "play") { g.key("ok"); } t0 = null; };
     scr.addEventListener("pointerup", end); scr.addEventListener("pointercancel", end);
     const K = { ArrowUp: "u", w: "u", 2: "u", ArrowDown: "d", s: "d", 8: "d", ArrowLeft: "l", a: "l", 4: "l", ArrowRight: "r", d: "r", 6: "r", Enter: "ok", " ": "ok", 5: "ok" };
     keyH = e => { const k = K[e.key]; if (k) { e.preventDefault(); if (!e.repeat) press(k); } else if (e.key === "p" || e.key === "Escape") pause(state === "play"); };
@@ -189,11 +203,11 @@ export function retroTop(id) {
     async render() {
       const draw = (rows) => {
         app().innerHTML = header("🏆 Retro rekordlar") + `
-          <div class="seg" style="margin-top:4px">${Object.entries(RETRO).map(([k, m]) => `<button data-g="${k}" aria-pressed="${k === cur}">${m.icon} ${m.name}</button>`).join("")}</div>
+          <div class="seg" style="margin-top:4px">${Object.entries(RETRO).map(([k, m]) => `<button data-g="${k}" aria-pressed="${k === cur}" title="${m.name}">${m.icon}</button>`).join("")}</div>
           <div class="card" style="margin-top:12px">${rows === null ? `<p class="muted">Yuklanmoqda…</p>` : rows.length ? rows.map((r, i) => `
             <div class="lbrow${r.h === me()?.h ? " me" : ""}"><span class="rk">${i < 3 ? ["🥇", "🥈", "🥉"][i] : i + 1}</span><span class="nm">${esc(r.name || "O'yinchi")}</span><b>${r.best}</b></div>`).join("")
             : `<p class="muted center">Hali hech kim o'ynamagan — birinchi bo'ling!</p>`}</div>
-          <p class="small muted center">Sizning rekordingiz: <b>${bestOf(cur)}</b></p>
+          <p class="small muted center" style="margin-top:10px"><b>${RETRO[cur].icon} ${RETRO[cur].name}</b> · Sizning rekordingiz: <b>${bestOf(cur)}</b></p>
           <button class="btn" data-play style="margin-top:8px">${RETRO[cur].icon} ${RETRO[cur].name} o'ynash</button>`;
         bindBack();
         app().querySelectorAll("[data-g]").forEach(b => b.onclick = () => { cur = b.dataset.g; this.render(); });
@@ -206,12 +220,21 @@ export function retroTop(id) {
   };
 }
 
-// bosh sahifadagi blok
-export function retroSection() {
-  return `<h2 class="sect">🕹 Retro o'yinlar</h2>
-    <div class="rt-row">
-      ${Object.entries(RETRO).map(([k, m]) => `<button class="rt-card" data-retro="${k}"><span class="rt-ic">${m.icon}</span><b>${m.name}</b><small>${m.about}</small><i>🏆 ${bestOf(k)}</i></button>`).join("")}
-      ${RETRO_SOON.map(([n, i]) => `<div class="rt-card soon"><span class="rt-ic">${i}</span><b>${n}</b><small>Tez orada</small></div>`).join("")}
-    </div>
-    <button class="linkbtn" data-retro-top style="margin-top:4px">🏆 Retro rekordlar jadvali →</button>`;
+// pastki menyudagi «Retro» bo'limi
+export function retroTab() {
+  return {
+    tab: "retro",
+    render() {
+      app().innerHTML = header("🕹 Retro o'yinlar") + `
+        <p class="muted" style="margin:0 2px 12px">Eski telefondagi sevimli o'yinlar — zamonaviy 3D ko'rinishda. Rekord qo'ying va umumiy jadvalga chiqing!</p>
+        <div class="rt-grid">
+          ${Object.entries(RETRO).map(([k, m]) => `<button class="rt-card" data-retro="${k}"><span class="rt-ic">${m.icon}</span><b>${m.name}</b><small>${m.about}</small><i>🏆 ${bestOf(k)}</i></button>`).join("")}
+          ${RETRO_SOON.map(([n, i]) => `<div class="rt-card soon"><span class="rt-ic">${i}</span><b>${n}</b><small>Tez orada</small></div>`).join("")}
+        </div>
+        <button class="btn alt" data-retro-top style="margin-top:14px">🏆 Retro rekordlar jadvali</button>`;
+      bindBack();
+      app().querySelectorAll("[data-retro]").forEach(b => b.onclick = () => show(retroGame(b.dataset.retro)));
+      app().querySelector("[data-retro-top]").onclick = () => show(retroTop(Object.keys(RETRO)[0]));
+    },
+  };
 }
