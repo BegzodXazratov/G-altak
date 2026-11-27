@@ -28,8 +28,9 @@ export function makeStage(canvas, game, pal, opt = {}) {
   // pol: o'yin maydoni va atrofi
   const floorMat = new T.MeshStandardMaterial({ color: opt.floor || "#151a2e", roughness: .85, metalness: .05 });
   const V = !!opt.vertical; // yon ko'rinish: o'yindagi "y" — balandlik (Koptok)
-  const floor = new T.Mesh(new T.BoxGeometry(W + .4, .4, H + .4), floorMat);
-  floor.position.y = -.2; floor.receiveShadow = true; scene.add(floor);
+  const CH = opt.chase; // poyga: kamera mashina ortidan, yo'l ufqqacha
+  const floor = new T.Mesh(new T.BoxGeometry(W + .4, .4, CH ? H + 140 : H + .4), floorMat);
+  floor.position.y = -.2; if (CH) floor.position.z = -64; floor.receiveShadow = true; scene.add(floor);
   if (V) { // orqa devor: osmon gradienti va bulutlar
     floor.visible = false;
     const c = document.createElement("canvas"); c.width = 64; c.height = 256; const x = c.getContext("2d"), gr = x.createLinearGradient(0, 0, 0, 256);
@@ -237,6 +238,14 @@ export function makeStage(canvas, game, pal, opt = {}) {
   const tilt = (opt.tilt ?? 28) * Math.PI / 180;
   function fit(wpx, hpx) {
     renderer.setSize(wpx, hpx, false); cam.aspect = wpx / hpx; cam.updateProjectionMatrix();
+    if (CH) { // yo'l mashina turgan joyda ekran eniga to'liq sig'adi, oldinda ufqqacha cho'ziladi
+      const hf = 2 * Math.atan(Math.tan(cam.fov * Math.PI / 360) * cam.aspect), need = (W + 1.2) / 2 / Math.tan(hf / 2);
+      const ang = CH.angle * Math.PI / 180, carZ = H / 2 - 3;
+      cam.position.set(0, Math.sin(ang) * need, carZ + Math.cos(ang) * need); cam.lookAt(0, 0, carZ - CH.ahead);
+      scene.fog.near = need * 1.6; scene.fog.far = need * 5.5;
+      sun.position.set(-6, 22, H / 2 + 6); sun.target.position.set(0, 0, H / 2 - 10); scene.add(sun.target);
+      return;
+    }
     const corners = V ? [[-W / 2, 0, .6], [W / 2, 0, .6], [-W / 2, H, .6], [W / 2, H, .6]]
       : [[-W / 2, -H / 2], [W / 2, -H / 2], [-W / 2, H / 2], [W / 2, H / 2]].flatMap(([x, z]) => [[x, 0, z], [x, 1.2, z]]);
     const place = d => { if (V) { cam.position.set(0, H / 2 + Math.sin(tilt) * d, Math.cos(tilt) * d); cam.lookAt(0, H / 2, 0); } else { cam.position.set(0, Math.cos(tilt) * d, Math.sin(tilt) * d + (opt.camZ || 0)); cam.lookAt(0, 0, opt.camZ || 0); } };

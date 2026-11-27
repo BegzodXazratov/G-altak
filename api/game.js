@@ -11,9 +11,10 @@ import { replay as bamReplay } from "../js/bambuk-engine.js";
 import { replay as labReplay } from "../js/lab-engine.js";
 import { APP_VERSION } from "../js/version.js";
 
-const GAMES = ["shashka", "soz", "gugurt", "kim", "shch", "chess", "arch", "ww4", "mol", "bambuk", "xo", "lab"];
+const GAMES = ["shashka", "soz", "gugurt", "kim", "shch", "chess", "arch", "ww4", "mol", "bambuk", "xo", "lab", "retro"];
 // yangi o'yinlarda boshlang'ich holatni server o'zi yaratadi (mijoz maxfiy ma'lumot yoki maqsadlarni o'zgartira olmaydi)
-const initState = b => b.game === "lab" ? { seed: (Math.random() * 2 ** 31) | 0, size: 21, seconds: 420 } : b.game === "xo" ? xoInit(b.size, b.rounds) : b.game === "bambuk" ? { seed: (Math.random() * 2 ** 31) | 0, seconds: 45 } : b.game === "arch" ? initArch() : b.game === "chess" ? chessInit() : b.game === "kim" ? makeKim(b) : b.game === "shch" ? makeShch(b.count) : (b.state || {});
+const RETRO_IDS = ["snake", "bounce", "space", "race", "blocks", "breakout", "mines", "tank", "tennis"];
+const initState = b => b.game === "retro" ? { mode: RETRO_IDS.includes(b.sub || b.mode) ? (b.sub || b.mode) : "snake", seed: (Math.random() * 2 ** 31) | 0 } : b.game === "lab" ? { seed: (Math.random() * 2 ** 31) | 0, size: 21, seconds: 420 } : b.game === "xo" ? xoInit(b.size, b.rounds) : b.game === "bambuk" ? { seed: (Math.random() * 2 ** 31) | 0, seconds: 45 } : b.game === "arch" ? initArch() : b.game === "chess" ? chessInit() : b.game === "kim" ? makeKim(b) : b.game === "shch" ? makeShch(b.count) : (b.state || {});
 
 export const AVATARS = ["😎", "🦁", "🐯", "🦊", "🐼", "🐸", "🦄", "🐲", "🦅", "🐺", "🤖", "👽", "🥷", "🧙", "👑", "🔥", "⚡", "🚀", "🎯", "🏆", "🦉", "🐻", "🐧", "🦈"];
 
@@ -81,7 +82,7 @@ export default async function handler(req, res) {
         if (!GAMES.includes(b.game)) return res.status(400).json({ error: "game" });
         out = await rpc("g_invite", { p_from: id, p_to_h: String(b.h || ""), p_game: b.game, p_room: String(b.room || "") });
         if (out?.ok) {
-          const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O", lab: "Labirint" };
+          const GN = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O", lab: "Labirint", retro: "Retro bellashuv" };
           const url = `https://${req.headers.host}/?room=${encodeURIComponent(b.room)}`;
           const sent = await fetch(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/sendMessage`, {
             method: "POST", headers: { "Content-Type": "application/json" },
@@ -262,12 +263,24 @@ export default async function handler(req, res) {
         break;
       }
       case "retro_score": { // retro o'yinlar rekordi (yolg'iz o'yin; aql bovar qilmas natijalar rad etiladi)
-        const CAP = { snake: 3000, bounce: 100000, space: 300000, race: 100000, blocks: 250000, breakout: 500000, mines: 1000, tank: 200000, tennis: 1300 };
+        const CAP = { snake: 3000, bounce: 100000, space: 300000, race: 100000, blocks: 250000, breakout: 500000, mines: 20000, tank: 200000, tennis: 50000 };
         const sc = Math.floor(Number(b.score));
         if (!CAP[b.game] || !Number.isFinite(sc) || sc < 0 || sc > CAP[b.game]) return res.status(200).json({ error: "bad_score" });
         out = await rpc("g_retro_submit", { p_player: id, p_game: b.game, p_score: sc });
         break;
       }
+      case "retro_duel": { // retro bellashuv natijasi
+        const room = await rpc("g_room_get", { p_id: String(b.id || "") }, false);
+        if (!room || room.error || room.game !== "retro") return res.status(200).json({ error: "not_found" });
+        const CAPD = { snake: 3000, bounce: 100000, space: 300000, race: 100000, blocks: 250000, breakout: 500000, mines: 20000, tank: 200000, tennis: 50000 };
+        const sc = Math.floor(Number(b.score));
+        if (!Number.isFinite(sc) || sc < 0 || sc > (CAPD[room.state?.mode] || 0)) return res.status(200).json({ error: "bad_score" });
+        out = await rpc("g_rdu_submit", { p_id: room.id, p_player: id, p_score: sc });
+        break;
+      }
+      case "retro_duel_finish":
+        out = await rpc("g_rdu_finish", { p_id: String(b.id || "") });
+        break;
       case "lab_finish":
         out = await rpc("g_lab_finish", { p_id: String(b.id || "") });
         break;
@@ -275,7 +288,7 @@ export default async function handler(req, res) {
         out = await rpc("g_bam_finish", { p_id: String(b.id || "") });
         break;
       case "rematch": {
-        const old = ["kim", "shch", "chess", "arch", "bambuk", "xo", "lab"].includes(b.game) ? { ...b } : null;
+        const old = ["kim", "shch", "chess", "arch", "bambuk", "xo", "lab", "retro"].includes(b.game) ? { ...b } : null;
         out = await rpc("g_room_rematch", { p_id: b.id, p_player: id, p_name: name, p_state: old ? initState(old) : (b.state || {}) });
         break;
       }
