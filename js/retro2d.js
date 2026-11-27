@@ -1,6 +1,15 @@
 // Klassik 2D uslubdagi o'yinlar uchun sahna (Bloklar, Mina, Ilon): retro3d.js bilan bir xil interfeys —
 // fit(eni, bo'yi), pick(nx, ny), render(o'yin, vaqt), dispose(). O'yin g.scene(S) orqali S.add(tur, x, y, w, h, rang) chaqiradi.
 export function makeStage2D(canvas, game, pal, opt = {}) {
+  if (opt.draw) { // o'yin o'zi chizadi (Ilon, Poyga, Tank, Diamond Rush, Koptok)
+    const c2 = canvas.getContext("2d");
+    return {
+      fit(wpx, hpx) { const d = Math.min(devicePixelRatio || 1, 2); canvas.width = Math.round(wpx * d); canvas.height = Math.round(hpx * d); },
+      pick(nx, ny) { return { x: nx * game.W, y: ny * game.H }; },
+      render(g, t) { c2.save(); opt.draw(c2, g, canvas.width, canvas.height, t); c2.restore(); },
+      dispose() {},
+    };
+  }
   const W = game.W, H = game.H, ctx = canvas.getContext("2d");
   let s = 20, ox = 0, oy = 0, dpr = 1;
   const col = c => pal[c] || c || "#fff";

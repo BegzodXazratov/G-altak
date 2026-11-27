@@ -1,13 +1,13 @@
 // Har yangilanishda APP_VERSION oshiriladi: eski versiyadagi o'yinchilar ilovadan chiqariladi,
 // /api/broadcast esa botdan hammaga NEWS matnini yuboradi (har versiya uchun bir marta).
-export const APP_VERSION = "35";
-export const NEWS = `🕹 Retro o'yinlar yangilandi!
+export const APP_VERSION = "36";
+export const NEWS = `🕹 Retro bo'limida katta yangilanish!
 
-👥 Endi har bir retro o'yinda do'st bilan bellashuv: ikkalangizga aynan bir xil o'yin chiqadi — kim ko'p ball yig'sa, reyting o'shaniki.
-🪖 Tank va 🎾 Tennis — bitta telefonda 2 kishi o'ynash rejimi.
-🗺 Tankda har bosqichda yangi xarita.
-📈 Barcha o'yinlarda bosqichlar: tobora tezroq va qiyinroq.
-🏎 Poygada yo'l endi butun ekran bo'ylab, 🔴 Koptok fizikasi tuzatildi.
-🐍 Ilon, 🧱 Bloklar va 💣 Mina — klassik uslubda.
+💎 Yangi o'yin — Diamond Rush: qadimiy ma'bad, olmoslar, toshlar, kalitlar va tuzoqlar.
+🔴 Koptok endi sarguzasht: uzun bosqichlar, halqalar, prujinalar va dushmanlar.
+🏎 Poyga — trassada 3 ta raqib bilan haqiqiy poyga, nitro bilan!
+🐍 Ilon — xuddi Nokia'dagidek: har bosqichda yangi labirint.
+🪖 Tank — aniq 2D xarita: g'isht, po'lat, buta va suv.
+👆 Hamma o'yinlar endi butun ekranda, barmoq bilan surib boshqariladi.
 
 Pastki menyudagi «🕹 Retro» bo'limiga kiring!`;

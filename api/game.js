@@ -13,7 +13,7 @@ import { APP_VERSION } from "../js/version.js";
 
 const GAMES = ["shashka", "soz", "gugurt", "kim", "shch", "chess", "arch", "ww4", "mol", "bambuk", "xo", "lab", "retro"];
 // yangi o'yinlarda boshlang'ich holatni server o'zi yaratadi (mijoz maxfiy ma'lumot yoki maqsadlarni o'zgartira olmaydi)
-const RETRO_IDS = ["snake", "bounce", "space", "race", "blocks", "breakout", "mines", "tank", "tennis"];
+const RETRO_IDS = ["snake", "bounce2", "space", "rally", "blocks", "breakout", "mines", "tank", "tennis", "diamond"];
 const initState = b => b.game === "retro" ? { mode: RETRO_IDS.includes(b.sub || b.mode) ? (b.sub || b.mode) : "snake", seed: (Math.random() * 2 ** 31) | 0 } : b.game === "lab" ? { seed: (Math.random() * 2 ** 31) | 0, size: 21, seconds: 420 } : b.game === "xo" ? xoInit(b.size, b.rounds) : b.game === "bambuk" ? { seed: (Math.random() * 2 ** 31) | 0, seconds: 45 } : b.game === "arch" ? initArch() : b.game === "chess" ? chessInit() : b.game === "kim" ? makeKim(b) : b.game === "shch" ? makeShch(b.count) : (b.state || {});
 
 export const AVATARS = ["😎", "🦁", "🐯", "🦊", "🐼", "🐸", "🦄", "🐲", "🦅", "🐺", "🤖", "👽", "🥷", "🧙", "👑", "🔥", "⚡", "🚀", "🎯", "🏆", "🦉", "🐻", "🐧", "🦈"];
@@ -263,7 +263,7 @@ export default async function handler(req, res) {
         break;
       }
       case "retro_score": { // retro o'yinlar rekordi (yolg'iz o'yin; aql bovar qilmas natijalar rad etiladi)
-        const CAP = { snake: 3000, bounce: 100000, space: 300000, race: 100000, blocks: 250000, breakout: 500000, mines: 20000, tank: 200000, tennis: 50000 };
+        const CAP = { snake: 20000, bounce: 200000, space: 300000, race: 200000, blocks: 250000, breakout: 500000, mines: 20000, tank: 200000, tennis: 50000, diamond: 100000, rally: 200000, bounce2: 200000 };
         const sc = Math.floor(Number(b.score));
         if (!CAP[b.game] || !Number.isFinite(sc) || sc < 0 || sc > CAP[b.game]) return res.status(200).json({ error: "bad_score" });
         out = await rpc("g_retro_submit", { p_player: id, p_game: b.game, p_score: sc });
@@ -272,7 +272,7 @@ export default async function handler(req, res) {
       case "retro_duel": { // retro bellashuv natijasi
         const room = await rpc("g_room_get", { p_id: String(b.id || "") }, false);
         if (!room || room.error || room.game !== "retro") return res.status(200).json({ error: "not_found" });
-        const CAPD = { snake: 3000, bounce: 100000, space: 300000, race: 100000, blocks: 250000, breakout: 500000, mines: 20000, tank: 200000, tennis: 50000 };
+        const CAPD = { snake: 20000, bounce: 200000, space: 300000, race: 200000, blocks: 250000, breakout: 500000, mines: 20000, tank: 200000, tennis: 50000, diamond: 100000, rally: 200000, bounce2: 200000 };
         const sc = Math.floor(Number(b.score));
         if (!Number.isFinite(sc) || sc < 0 || sc > (CAPD[room.state?.mode] || 0)) return res.status(200).json({ error: "bad_score" });
         out = await rpc("g_rdu_submit", { p_id: room.id, p_player: id, p_score: sc });

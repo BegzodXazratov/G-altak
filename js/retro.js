@@ -51,12 +51,17 @@ export function retroGame(id, opt = {}) {
   const R = { rnd: online ? rng(Number(room.state?.seed) || 1) : Math.random, beep, buzz: t => haptic(t) };
   const q = sel => root.querySelector(sel);
 
+  // o'yin ekrani telefonning bo'sh joyini to'liq egallaydi
   function size() {
     if (!stage) return;
-    const box = q(".rt-screen"), maxW = Math.min(box.parentElement.clientWidth - 24, 440);
-    const maxH = Math.max(240, window.innerHeight - (g.nopad ? 300 : 420) - (g.controls2 ? 190 : 0));
-    const ar = meta.stage.aspect || (meta.flat || meta.stage.vertical ? g.W / g.H : Math.min(1.1, (g.W + 1) / (g.H * .9 + 1)));
-    let w = maxW, h = w / ar; if (h > maxH) { h = maxH; w = h * ar; }
+    const box = q(".rt-screen"), maxW = q(".rt-dev").clientWidth || 360;
+    const top = box.getBoundingClientRect().top + (window.scrollY || 0);
+    const maxH = Math.max(280, (window.innerHeight || 700) - top - 14);
+    let w = maxW, h = maxH;
+    if (!meta.stage?.fill) {
+      const ar = meta.stage.aspect || (meta.flat || meta.stage.vertical ? g.W / g.H : Math.min(1.1, (g.W + 1) / (g.H * .9 + 1)));
+      h = w / ar; if (h > maxH) { h = maxH; w = h * ar; }
+    }
     cv.style.width = Math.round(w) + "px"; cv.style.height = Math.round(h) + "px";
     stage.fit(Math.round(w), Math.round(h));
   }
@@ -77,7 +82,7 @@ export function retroGame(id, opt = {}) {
     }
   }
   function paintAction() {
-    const a = q(".rt-a[data-k=\"ok\"]"); if (!a || !g.action) return;
+    const a = q(".rt-fire[data-k=\"ok\"]"); if (!a || !g.action) return;
     const txt = `<b>${g.action.icon}</b><small>${esc(g.action.label)}</small>`;
     if (a.dataset.h !== txt) { a.innerHTML = txt; a.dataset.h = txt; }
     a.classList.toggle("lit", !!g.action.on);
@@ -86,7 +91,7 @@ export function retroGame(id, opt = {}) {
     if (online && state === "over") return;
     if (online) R.rnd = rng(Number(room.state?.seed) || 1); // har doim bir xil boshlanadi — raqib bilan teng sharoit
     mode = m; g.init(mode); acc = 0; last = 0; state = "play"; msg("");
-    q(".rt-p2")?.classList.toggle("on", !!g.controls2); size();
+    q(".rt-fire.p2")?.classList.toggle("on", !!g.controls2); size();
   }
   function modeButtons() {
     if (online) return `<em>▶ Boshlash uchun bosing</em><small>Raqib bilan aynan bir xil o'yin — kim ko'p ball yig'sa yutadi</small>`;
@@ -99,7 +104,7 @@ export function retroGame(id, opt = {}) {
     root.querySelectorAll("[data-duel]").forEach(b => b.onclick = e => { e.stopPropagation(); duel(id, b.dataset.duel); });
   }
   function pause(on) {
-    if (on && state === "play") { state = "pause"; msg(`<b>⏸ Pauza</b><span>Davom ettirish uchun ekranni bosing</span>`); }
+    if (on && state === "play") { state = "pause"; g.joy = g.joy2 = null; msg(`<b>⏸ Pauza</b><span>Davom ettirish uchun ekranni bosing</span>`); }
     else if (!on && state === "pause") { state = "play"; last = 0; msg(""); }
   }
   async function gameOver() {
@@ -166,39 +171,68 @@ export function retroGame(id, opt = {}) {
   }
   function release(k) { g.held.delete(k); clearTimeout(rep[k]); }
   function bind() {
-    root.querySelectorAll("[data-k]").forEach(b => {
+    root.querySelectorAll("[data-k]").forEach(b => { // ekrandagi "Otish"/"Bayroq" kabi tugmalar
       const k = b.dataset.k;
-      b.addEventListener("pointerdown", e => { e.preventDefault(); b.setPointerCapture(e.pointerId); b.classList.add("on"); haptic("light"); press(k); });
+      b.addEventListener("pointerdown", e => { e.preventDefault(); e.stopPropagation(); b.setPointerCapture(e.pointerId); b.classList.add("on"); haptic("light"); press(k); });
       const up = () => { b.classList.remove("on"); release(k); };
       b.addEventListener("pointerup", up); b.addEventListener("pointercancel", up); b.addEventListener("lostpointercapture", up);
     });
     q("[data-pause]").onclick = () => (state === "pause" ? pause(false) : pause(true));
     q("[data-snd]").onclick = () => { save("retro-sound", soundOn() ? "0" : "1"); q("[data-snd]").textContent = soundOn() ? "🔊" : "🔇"; };
-    const scr = q(".rt-screen"); let t0 = null, side = null; const fingers = new Map();
-    const aimAt = e => { const r = cv.getBoundingClientRect(); g.aim = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); };
+    // ---- sensorli boshqaruv: Labirintdagidek — barmoqni ekranning istalgan joyiga qo'yib suring ----
+    const scr = q(".rt-screen"), fingers = new Map(), sticks = { 1: null, 2: null }, R0 = 46;
+    const knobs = { 1: q(".rt-joy.j1"), 2: q(".rt-joy.j2") };
+    const cvRect = () => cv.getBoundingClientRect();
+    const showKnob = (team, st) => {
+      const el = knobs[team]; if (!el) return; const r = scr.getBoundingClientRect();
+      if (!st) { el.style.opacity = 0; return; }
+      el.style.opacity = 1; el.style.left = st.ax - r.left + "px"; el.style.top = st.ay - r.top + "px";
+      el.firstElementChild.style.transform = `translate(calc(-50% + ${st.dx}px), calc(-50% + ${st.dy}px))`;
+    };
+    const setDir = (team, st, dir) => {
+      if (st.dir === dir) return; const sfx = team === 2 ? "2" : "";
+      if (st.dir) release(st.dir + sfx);
+      st.dir = dir; if (dir) press(dir + sfx);
+    };
+    const setJoy = (team, st) => { const v = st ? { x: st.dx / R0, y: st.dy / R0 } : null; if (team === 2) g.joy2 = v; else g.joy = v; };
     scr.addEventListener("pointerdown", e => {
       if (e.target.closest("button")) return;
       e.preventDefault(); scr.setPointerCapture(e.pointerId);
       if (state !== "play") return press("ok");
-      if (g.touch === "tap") { const r = cv.getBoundingClientRect(), p = stage?.pick((e.clientX - r.left) / r.width, (e.clientY - r.top) / r.height); if (p) g.tap(p.x, p.y); return; }
-      if (g.touch === "halves") { const r = scr.getBoundingClientRect(); side = e.clientX < r.left + r.width / 2 ? "l" : "r"; press(side); return; }
-      if (g.touch === "follow") { aimAt(e); t0 = { x: e.clientX, y: e.clientY, moved: false, follow: true }; return; }
-      if (g.touch === "follow2") { const r = cv.getBoundingClientRect(), top = g.duo && e.clientY < r.top + r.height / 2; fingers.set(e.pointerId, top); const a = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); if (top) g.aim2 = a; else g.aim = a; return; }
-      t0 = { x: e.clientX, y: e.clientY, moved: false };
+      const r = cvRect(), nx = (e.clientX - r.left) / r.width, ny = (e.clientY - r.top) / r.height;
+      if (g.touch === "tap") { const p = stage?.pick(nx, ny); if (p) g.tap(p.x, p.y); return; }
+      if (g.touch === "follow2") { const top = g.duo && ny < .5; fingers.set(e.pointerId, { aim: top ? 2 : 1 }); const a = Math.max(0, Math.min(1, nx)); if (top) g.aim2 = a; else g.aim = a; return; }
+      const team = g.duo && g.controls2 && ny < .5 ? 2 : 1;
+      if (g.touch === "follow") {
+        if (sticks[1]) { fingers.set(e.pointerId, { fire: "ok" }); press("ok"); return; }
+        sticks[1] = { id: e.pointerId, follow: true, x0: e.clientX, t: performance.now(), moved: false }; fingers.set(e.pointerId, { team: 1 });
+        g.aim = Math.max(0, Math.min(1, nx)); return;
+      }
+      if (sticks[team]) { const k = team === 2 ? "ok2" : "ok"; fingers.set(e.pointerId, { fire: k }); press(k); return; } // ikkinchi barmoq — otish/sakrash
+      const st = { id: e.pointerId, ax: e.clientX, ay: e.clientY, dx: 0, dy: 0, dir: null, t: performance.now(), moved: false };
+      sticks[team] = st; fingers.set(e.pointerId, { team }); setJoy(team, st); showKnob(team, st);
     });
     scr.addEventListener("pointermove", e => {
-      if (fingers.has(e.pointerId)) { const r = cv.getBoundingClientRect(), a = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); if (fingers.get(e.pointerId)) g.aim2 = a; else g.aim = a; return; }
-      if (!t0) return;
-      if (t0.follow) { aimAt(e); if (Math.abs(e.clientX - t0.x) > 10) t0.moved = true; return; }
-      const dx = e.clientX - t0.x, dy = e.clientY - t0.y;
-      if (Math.max(Math.abs(dx), Math.abs(dy)) < 24) return;
-      g.key(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : (dy > 0 ? "d" : "u")); t0 = { x: e.clientX, y: e.clientY, moved: true };
+      const f = fingers.get(e.pointerId); if (!f) return;
+      const r = cvRect();
+      if (f.aim) { const a = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); if (f.aim === 2) g.aim2 = a; else g.aim = a; return; }
+      if (!f.team) return; const st = sticks[f.team]; if (!st || st.id !== e.pointerId) return;
+      if (st.follow) { g.aim = Math.max(0, Math.min(1, (e.clientX - r.left) / r.width)); if (Math.abs(e.clientX - st.x0) > 10) st.moved = true; return; }
+      let dx = e.clientX - st.ax, dy = e.clientY - st.ay; const l = Math.hypot(dx, dy);
+      if (l > R0) { st.ax += dx * (1 - R0 / l); st.ay += dy * (1 - R0 / l); dx *= R0 / l; dy *= R0 / l; } // halqa barmoq ortidan suriladi
+      st.dx = dx; st.dy = dy; if (l > 10) st.moved = true;
+      setJoy(f.team, st); showKnob(f.team, st);
+      setDir(f.team, st, l < 16 ? null : Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? "r" : "l") : (dy > 0 ? "d" : "u"));
     });
     const end = e => {
-      if (e && fingers.has(e.pointerId)) { if (fingers.get(e.pointerId)) g.aim2 = null; else g.aim = null; fingers.delete(e.pointerId); return; }
-      if (side) { release(side); side = null; }
-      else if (t0 && !t0.moved && state === "play") { if (g.tap) g.tap(); else if (g.action && !t0.follow) g.key("ok"); }
-      g.aim = null; t0 = null;
+      const f = fingers.get(e.pointerId); if (!f) return; fingers.delete(e.pointerId);
+      if (f.aim) { if (f.aim === 2) g.aim2 = null; else g.aim = null; return; }
+      if (f.fire) { release(f.fire); return; }
+      const st = sticks[f.team]; if (!st || st.id !== e.pointerId) return;
+      sticks[f.team] = null;
+      if (st.follow) { g.aim = null; if (!st.moved && performance.now() - st.t < 320 && state === "play" && g.action) { g.key("ok"); } return; }
+      setDir(f.team, st, null); setJoy(f.team, null); showKnob(f.team, null);
+      if (!st.moved && performance.now() - st.t < 320 && state === "play") { const k = f.team === 2 ? "ok2" : "ok"; if (g.tap) g.tap(); else { g.held.add(k); g.key(k); setTimeout(() => g.held.delete(k), 120); } }
     };
     scr.addEventListener("pointerup", end); scr.addEventListener("pointercancel", end);
     const K = { ArrowUp: "u", w: "u", 2: "u", ArrowDown: "d", s: "d", 8: "d", ArrowLeft: "l", a: "l", 4: "l", ArrowRight: "r", d: "r", 6: "r", Enter: "ok", " ": "ok", 5: "ok", x: "x" };
@@ -215,25 +249,17 @@ export function retroGame(id, opt = {}) {
     render() {
       alive = true;
       g = meta.make(R); if (online) delete g.modes; g.init();
-      app().innerHTML = header(online ? `${meta.name} · bellashuv` : meta.name) + `
+      app().innerHTML = header(online ? `${meta.icon} ${meta.name} · bellashuv` : `${meta.icon} ${meta.name}`,
+        `<span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span><button class="rt-ib" data-pause aria-label="Pauza">⏸</button><button class="rt-ib" data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button>`) + `
         <div class="rt-dev">
-          <div class="rt-top"><span class="rt-title">${meta.icon} ${esc(meta.name)}</span><span class="rt-chip">⭐ <b class="rt-score">0</b></span><span class="rt-chip rt-best">🏆 ${bestOf(id)}</span></div>
-          <div class="rt-info"></div>
-          ${g.modes?.some(m => m.id === "duo") && !g.nopad && g.action ? `<div class="rt-ctl rt-p2" aria-label="2-o'yinchi">
-            <div class="rt-dpad"><button data-k="d2" class="u">▲</button><button data-k="r2" class="l">◀</button><i></i><button data-k="l2" class="r">▶</button><button data-k="u2" class="d">▼</button></div>
-            <span class="rt-p2l">2-o'yinchi</span><button class="rt-a" data-k="ok2"><b>${g.action.icon}</b><small>${esc(g.action.label)}</small></button></div>` : ""}
-          <div class="rt-screen"><canvas></canvas><div class="rt-banner"></div>
+          <div class="rt-screen"><canvas></canvas><div class="rt-info"></div><div class="rt-banner"></div>
+            <div class="rt-joy j1"><i></i></div><div class="rt-joy j2"><i></i></div>
+            ${g.action ? `<button class="rt-fire" data-k="ok" aria-label="${esc(g.action.label)}"></button>` : ""}
+            ${g.action && g.modes?.some(m => m.id === "duo") && !g.nopad ? `<button class="rt-fire p2" data-k="ok2"><b>${g.action.icon}</b><small>${esc(g.action.label)}</small></button>` : ""}
             <div class="rt-msg on"><b>${meta.icon} ${esc(meta.name)}</b><span>${esc(g.hint)}</span>${modeButtons()}</div></div>
-          <div class="rt-ctl ${g.nopad ? "nopad" : ""} ${g.action ? "" : "noact"}">
-            ${g.nopad ? "" : `<div class="rt-dpad">
-              <button data-k="u" class="u" aria-label="Yuqoriga">▲</button><button data-k="l" class="l" aria-label="Chapga">◀</button>
-              <i></i><button data-k="r" class="r" aria-label="O'ngga">▶</button><button data-k="d" class="d" aria-label="Pastga">▼</button>
-            </div>`}
-            <div class="rt-mid"><button data-pause aria-label="Pauza">⏸</button><button data-snd aria-label="Ovoz">${soundOn() ? "🔊" : "🔇"}</button></div>
-            ${g.action ? `<button class="rt-a" data-k="ok" aria-label="${esc(g.action.label)}"></button>` : ""}
-          </div>
         </div>`;
       bindBack(); root = app();
+      root.querySelector(".top")?.classList.add("rt-head");
       cv = q(".rt-screen canvas");
       bind(); bindModes();
       raf = requestAnimationFrame(loop);
@@ -283,7 +309,7 @@ export function retroTab() {
     tab: "retro",
     render() {
       app().innerHTML = header("🕹 Retro o'yinlar") + `
-        <p class="muted" style="margin:0 2px 12px">Eski telefondagi sevimli o'yinlar — endi haqiqiy 3D'da. Rekord qo'ying va umumiy jadvalga chiqing!</p>
+        <p class="muted" style="margin:0 2px 12px">Eski Nokia'dagi sevimli o'yinlar: Ilon, Diamond Rush, Koptok sarguzashti, Tank va boshqalar. Rekord qo'ying, do'stingiz bilan bellashing!</p>
         <div class="rt-grid">
           ${Object.entries(RETRO).map(([k, m]) => `<button class="rt-card" data-retro="${k}"><span class="rt-ic">${m.icon}</span><b>${m.name}</b><small>${m.about}</small><i>🏆 ${bestOf(k)}</i></button>`).join("")}
           ${RETRO_SOON.map(([n, i]) => `<div class="rt-card soon"><span class="rt-ic">${i}</span><b>${n}</b><small>Tez orada</small></div>`).join("")}
