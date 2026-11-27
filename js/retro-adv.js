@@ -65,7 +65,7 @@ export function snakeN(R) {
     body = [[x, y], [x - 1, y], [x - 2, y], [x - 3, y]]; dir = [1, 0]; queue = []; grow = 0; fat = []; bonus = null; food = null; food = free();
     eaten = 0; goal = 8 + Math.min(6, g.level); g.rate = Math.min(15, 6 + g.level * .8); nextT = 0;
   }
-  g.init = () => { g.level = 1; maze = 0; g.score = 0; g.over = false; dying = 0; startLevel(); };
+  g.init = (m, lv = 1) => { g.level = lv; maze = lv - 1; g.score = 0; g.over = false; dying = 0; startLevel(); }; // lv — tanlangan bosqichdan boshlash
   const DIRS = { u: [0, -1], d: [0, 1], l: [-1, 0], r: [1, 0] };
   g.key = k => {
     const d = DIRS[k]; if (!d || dying || nextT) return;
@@ -264,7 +264,7 @@ export function rally(R, opt = {}) {
     }
     g.action.label = `Nitro ${nitro}`;
   }
-  g.init = () => { g.level = 1; g.score = 0; g.over = false; lives = 3; startRace(); };
+  g.init = (m, lv = 1) => { g.level = live ? 1 : lv; g.score = 0; g.over = false; lives = 3; startRace(); };
   g.key = k => { if (k === "ok" && phase === "race" && nitro > 0 && !me.boost) { nitro--; me.boost = 120; g.action.label = `Nitro ${nitro}`; R.beep("bonus"); R.buzz("ok"); } };
   function drive(c, steer, gas, brake) {
     const onRoad = c.off < HW + .6, vmax = (onRoad ? VMAX : 15) * (c.ai ? c.skill : 1) * (c.boost ? 1.38 : 1);
@@ -649,7 +649,7 @@ export function diamond(R, opt = {}) {
       else if (c === "m" || c === "n") mons.push({ x, y, fx: x, fy: y, t: 0, dx: c === "m" ? 1 : 0, dy: c === "n" ? 1 : 0 });
     }
   }
-  g.init = () => { L = 0; cycle = 0; lives = 3; g.score = 0; base = 0; lifeTaken = new Set(); g.over = false; g.level = 1; load(); };
+  g.init = (m, lv = 1) => { if (live) lv = 1; L = lv - 1; cycle = Math.floor(L / DR_LEVELS.length); lives = 3; g.score = 0; base = 0; lifeTaken = new Set(); g.over = false; g.level = lv; load(); };
   const spikeUp = (x, y, c = clock) => (c + (y % 2) * 75) % 150 < 55; // juft/toq qatorlar navbatma-navbat
   const blocked = (x, y, forMon) => { const t = at(x, y); if (t === 1 || t === 2 || t === 4) return true; if (t === 5 && (forMon || dia < need)) return true; const o = ob(x, y); if (o === 3) return true; if (forMon && o) return true; return false; };
   g.key = k => { if ({ u: 1, d: 1, l: 1, r: 1 }[k]) lastDir = k; if (k === "ok" && !dead && !won) { if (live) { respawn(); g.banner = "↻ Boshlanish joyiga qaytdingiz"; } else { load(); g.banner = "↻ Bosqich qaytadan"; } } }; // tiqilib qolsangiz — bosqichni qayta boshlash
@@ -1014,7 +1014,7 @@ export function bounce2(R, opt = {}) {
   }
   function spawn() { ball = { x: check.x, y: check.y, vx: 0, vy: 0, ground: false }; dead = 0; coyote = 0; buffer = 0; airJumps = 1; }
   const puff = (x, y, n, col, sp = .08) => { for (let i = 0; i < n; i++) { const a = Math.PI * 2 * i / n + Math.random() * .4; parts.push({ x, y, vx: Math.cos(a) * sp * (.5 + Math.random()), vy: Math.sin(a) * sp * (.5 + Math.random()) - .03, t: 30 + Math.random() * 15, col }); } };
-  g.init = () => { g.level = 1; g.score = 0; g.over = false; lives = 3; done = 0; roll = 0; if (live) { round = net.room.round; raceT = 0; myFin = 0; firstFin = 0; ended = false; } gen(); spawn(); };
+  g.init = (m, lv = 1) => { g.level = live ? 1 : lv; g.score = 0; g.over = false; lives = 3; done = 0; roll = 0; if (live) { round = net.room.round; raceT = 0; myFin = 0; firstFin = 0; ended = false; } gen(); spawn(); };
   function liveTick() {
     const room = net.room;
     if (room.status === "done") { g.over = true; g.finalHtml = opt.finalHtml?.(room, net.mySlot) || ""; return true; }

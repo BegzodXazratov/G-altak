@@ -12,7 +12,7 @@ export function space(R) {
   const g = { W, H, rate: 30, score: 0, over: false, held: new Set(), touch: "follow", action: { icon: "🔥", label: "Otish" } };
   let x, shots, foes, bombs, stars, lives, t, inv, cool, boom;
   let kills = 0;
-  g.init = () => { x = 5.5; shots = []; foes = []; bombs = []; lives = 3; t = 0; inv = 0; cool = 0; boom = []; kills = 0; g.level = 1; g.score = 0; g.over = false;
+  g.init = (m, lv = 1) => { x = 5.5; shots = []; foes = []; bombs = []; lives = 3; t = 0; inv = 0; cool = 0; boom = []; kills = (lv - 1) * 15; g.level = lv; g.score = 0; g.over = false;
     stars = Array.from({ length: 50 }, () => ({ x: R.rnd() * W, y: R.rnd() * H, v: .05 + R.rnd() * .15 })); };
   const fire = () => { if (cool > 0) return; shots.push({ x: x + .8, y: H - 3.2, w: .4, h: .8 }); cool = 7; R.beep("tap"); };
   g.key = k => { if (k === "ok" || k === "u") { cool = Math.min(cool, 2); fire(); } };
@@ -87,7 +87,7 @@ export function tank(R) {
     me = { x: duo ? 3 : 6, y: H - 1, d: [0, -1], cool: 0 };
     p2 = duo ? { x: W - 4, y: 0, d: [0, 1], cool: 0 } : null;
   }
-  g.init = (mode = "solo") => { duo = mode === "duo"; g.duo = duo; lives = 3; t = 0; kills = 0; need = 4; sc1 = 0; sc2 = 0; g.level = 1; g.score = 0; g.over = false; g.controls2 = duo; round(); };
+  g.init = (mode = "solo", lv = 1) => { duo = mode === "duo"; g.duo = duo; if (duo) lv = 1; lives = 3; t = 0; kills = 0; need = 3 + lv; sc1 = 0; sc2 = 0; g.level = lv; g.score = 0; g.over = false; g.controls2 = duo; round(); };
   function shoot(o, who) { if (o.cool > 0) return; o.cool = who ? 14 : Math.max(22, 50 - g.level * 4); shots.push({ x: o.x + .5 + o.d[0] * .5, y: o.y + .5 + o.d[1] * .5, d: o.d, who }); if (who) R.beep("tap"); }
   g.key = k => { if (k === "ok") shoot(me, 1); if (k === "ok2" && p2) shoot(p2, 2); };
   function moveTank(o, d, sp) {

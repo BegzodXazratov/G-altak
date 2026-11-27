@@ -79,7 +79,8 @@ export function retroGame(id, opt = {}) {
     raf = requestAnimationFrame(loop);
     if (state === "play") {
       const step = 1000 / g.rate; acc += Math.min(250, t - (last || t)); last = t;
-      while (acc >= step) { g.tick(); acc -= step; if (g.over) { gameOver(); break; } }
+      while (acc >= step) { g.tick(); acc -= step; if (g.over) { noteLv(); gameOver(); break; } }
+      noteLv();
     } else last = t;
     if (stage) stage.render(g, t / 1000);
     const sc = q(".rt-score"); if (sc && sc.textContent !== String(g.score)) sc.textContent = g.score;
@@ -95,21 +96,27 @@ export function retroGame(id, opt = {}) {
     const txt = `<b>${g.action.icon}</b><small>${esc(g.action.label)}</small>`;
     root.querySelectorAll('.rt-fire[data-k="ok"], .rt-a[data-k="ok"]').forEach(a => { if (a.dataset.h !== txt) { a.innerHTML = txt; a.dataset.h = txt; } a.classList.toggle("lit", !!g.action.on); });
   }
+  // bosqichlar: eng yuqori yetilgan bosqich eslab qolinadi, undan oldingilari ham ochiq
+  const lvKey = "retro-lv-" + id, maxLv = () => Math.max(1, Number(load(lvKey)) || 1);
+  let startLv = maxLv();
+  function noteLv() { if (online || opt.party || mode === "duo" || !g.level) return; if (g.level > maxLv()) { save(lvKey, String(g.level)); } }
   function startGame(m = mode) {
     if (online && state === "over") return;
     if (online) R.rnd = rng(Number(room.state?.seed) || 1); // har doim bir xil boshlanadi — raqib bilan teng sharoit
-    mode = m; g.init(mode); acc = 0; last = 0; state = "play"; msg("");
+    mode = m; g.init(mode, online || opt.party || mode === "duo" ? 1 : startLv); acc = 0; last = 0; state = "play"; msg("");
     q(".rt-fire.p2")?.classList.toggle("on", !!g.controls2); size();
   }
   function modeButtons() {
     if (opt.party) return "";
     if (online) return `<em>▶ Boshlash uchun bosing</em><small>Raqib bilan aynan bir xil o'yin — kim ko'p ball yig'sa yutadi</small>`;
-    const modes = g.modes || [{ id: "solo", label: "▶ Yolg'iz o'ynash" }];
-    return `<div class="rt-modes">${modes.map(m => `<button data-mode="${m.id}">${esc(m.label)}</button>`).join("")}
+    const top = maxLv(), modes = (g.modes || [{ id: "solo", label: "▶ Yolg'iz o'ynash" }]).map(m => m.id === "solo" && top > 1 ? { ...m, label: `▶ ${top}-bosqichdan davom etish` } : m);
+    const lvRow = top > 1 ? `<div class="rt-lvs"><small>Ochilgan bosqichlar — istaganini tanlang:</small><div>${Array.from({ length: Math.min(top, 30) }, (_, i) => i + 1).map(n => `<button data-lv="${n}" class="${n === top ? "on" : ""}">${n}</button>`).join("")}</div></div>` : "";
+    return `${lvRow}<div class="rt-modes">${modes.map(m => `<button data-mode="${m.id}">${esc(m.label)}</button>`).join("")}
       ${["tank", "rally", "bounce2", "diamond"].includes(id) ? `<button data-party="create">👥 Do'stlar bilan birga (2–4 kishi)</button><button data-party="quick">⚡ Tasodifiy raqiblar bilan</button>` : ""}</div>`;
   }
   function bindModes() {
-    root.querySelectorAll("[data-mode]").forEach(b => b.onclick = e => { e.stopPropagation(); startGame(b.dataset.mode); });
+    root.querySelectorAll("[data-mode]").forEach(b => b.onclick = e => { e.stopPropagation(); if (b.dataset.mode === "solo") startLv = maxLv(); startGame(b.dataset.mode); });
+    root.querySelectorAll("[data-lv]").forEach(b => b.onclick = e => { e.stopPropagation(); startLv = +b.dataset.lv; haptic("light"); startGame("solo"); });
     root.querySelectorAll("[data-duel]").forEach(b => b.onclick = e => { e.stopPropagation(); duel(id, b.dataset.duel); });
     root.querySelectorAll("[data-party]").forEach(b => b.onclick = e => { e.stopPropagation(); import("./party.js").then(m => b.dataset.party === "quick" ? m.partyQuick(id) : m.partyCreate(id)); });
   }
@@ -138,8 +145,10 @@ export function retroGame(id, opt = {}) {
     if (isNew) save("retro-best-" + id, sc);
     q(".rt-best").textContent = "🏆 " + Math.max(sc, prev);
     msg(`<b>O'yin tugadi</b><big>${sc}</big><span>${isNew && sc > 0 ? "🎉 Yangi rekord!" : `Rekord: ${prev}`}</span>
-      <div class="rt-mbtn"><button data-again>↻ Qayta</button><button data-top>🏆 Rekordlar</button></div><small class="rt-rank"></small>`);
-    q("[data-again]").onclick = e => { e.stopPropagation(); startGame(); };
+      <div class="rt-mbtn"><button data-again>↻ ${g.level > 1 && mode !== "duo" ? `${g.level}-bosqichdan` : "Qayta"}</button><button data-lvls>📋 Bosqichlar</button><button data-top>🏆</button></div><small class="rt-rank"></small>`);
+    const diedAt = g.level || 1;
+    q("[data-again]").onclick = e => { e.stopPropagation(); startLv = diedAt; startGame(); }; // yetgan bosqichdan qayta
+    q("[data-lvls]").onclick = e => { e.stopPropagation(); state = "ready"; msg(`<b>${meta.icon} ${esc(meta.name)}</b>${modeButtons()}`); bindModes(); };
     q("[data-top]").onclick = e => { e.stopPropagation(); show(retroTop(id)); };
     if (sc > 0) try {
       const r = await api("retro_score", { game: id, score: sc });
