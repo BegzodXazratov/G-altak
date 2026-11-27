@@ -48,7 +48,7 @@ export function retroGame(id, opt = {}) {
   const meta = RETRO[id];
   let room = opt.room || null, pollT = 0, finishing = false;
   const online = !!room, meKey = online && !isMe(room.p1) ? "p2" : "p1", themKey = meKey === "p1" ? "p2" : "p1";
-  let g, stage, cv, raf = 0, last = 0, acc = 0, state = "ready", root, keyH, keyU, visH, rsH, rep = {}, alive = true, mode = "solo", bannerT = 0;
+  let blurH = null, g, stage, cv, raf = 0, last = 0, acc = 0, state = "ready", root, keyH, keyU, visH, rsH, rep = {}, alive = true, mode = "solo", bannerT = 0;
   const R = { rnd: online ? rng(Number(room.state?.seed) || 1) : Math.random, beep, buzz: t => haptic(t) };
   const q = sel => root.querySelector(sel);
 
@@ -213,7 +213,7 @@ export function retroGame(id, opt = {}) {
         sticks[1] = { id: e.pointerId, follow: true, x0: e.clientX, t: performance.now(), moved: false }; fingers.set(e.pointerId, { team: 1 });
         g.aim = Math.max(0, Math.min(1, nx)); return;
       }
-      if (sticks[team]) { const k = team === 2 ? "ok2" : "ok"; fingers.set(e.pointerId, { fire: k }); press(k); return; } // ikkinchi barmoq — otish/sakrash
+      if (sticks[team]) { if (g.noFire2) return; const k = team === 2 ? "ok2" : "ok"; fingers.set(e.pointerId, { fire: k }); press(k); return; } // ikkinchi barmoq — otish/sakrash
       const st = { id: e.pointerId, ax: e.clientX, ay: e.clientY, dx: 0, dy: 0, dir: null, t: performance.now(), moved: false };
       sticks[team] = st; fingers.set(e.pointerId, { team }); setJoy(team, st); showKnob(team, st);
     });
@@ -239,7 +239,17 @@ export function retroGame(id, opt = {}) {
       setDir(f.team, st, null); setJoy(f.team, null); showKnob(f.team, null);
       if (!st.moved && performance.now() - st.t < 320 && state === "play") { const k = f.team === 2 ? "ok2" : "ok"; if (g.tap) g.tap(); else { g.held.add(k); g.key(k); setTimeout(() => g.held.delete(k), 120); } }
     };
-    scr.addEventListener("pointerup", end); scr.addEventListener("pointercancel", end);
+    scr.addEventListener("pointerup", end); scr.addEventListener("pointercancel", end); scr.addEventListener("lostpointercapture", end);
+    // iOS ba'zan pointerup yubormaydi — barcha barmoqlar ko'tarilganda joystikni majburan qo'yib yuboramiz (aks holda qahramon o'zi yuraveradi)
+    const reset = () => {
+      for (const team of [1, 2]) { const st = sticks[team]; if (!st) continue; sticks[team] = null; if (!st.follow) { setDir(team, st, null); setJoy(team, null); showKnob(team, null); } else g.aim = null; }
+      for (const f of fingers.values()) if (f.fire) release(f.fire);
+      fingers.clear(); g.aim2 = null;
+      for (const k of [...g.held]) if (!root.querySelector(`[data-k="${k}"].on`)) release(k);
+    };
+    scr.addEventListener("touchend", e => { if (!e.touches.length) reset(); });
+    scr.addEventListener("touchcancel", e => { if (!e.touches.length) reset(); });
+    blurH = reset; addEventListener("blur", reset);
     const K = { ArrowUp: "u", w: "u", 2: "u", ArrowDown: "d", s: "d", 8: "d", ArrowLeft: "l", a: "l", 4: "l", ArrowRight: "r", d: "r", 6: "r", Enter: "ok", " ": "ok", 5: "ok", x: "x" };
     keyH = e => { const k = K[e.key]; if (k) { e.preventDefault(); if (!e.repeat) press(k); } else if (e.key === "p" || e.key === "Escape") pause(state === "play"); };
     keyU = e => { const k = K[e.key]; if (k) release(k); };
@@ -284,7 +294,7 @@ export function retroGame(id, opt = {}) {
     leave() {
       alive = false; clearInterval(pollT); cancelAnimationFrame(raf); Object.values(rep).forEach(clearTimeout);
       document.removeEventListener("keydown", keyH); document.removeEventListener("keyup", keyU); document.removeEventListener("visibilitychange", visH);
-      removeEventListener("resize", rsH);
+      removeEventListener("resize", rsH); if (blurH) removeEventListener("blur", blurH);
       stage?.dispose();
     },
   };

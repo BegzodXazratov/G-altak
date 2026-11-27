@@ -533,14 +533,14 @@ export const DR_LEVELS = [
     "#####X#######"] },
 ];
 export function diamond(R) {
-  const g = { W: 9, H: 13, rate: 60, score: 0, over: false, held: new Set(), action: { icon: "↻", label: "Qayta" }, tap() {} };
+  const g = { W: 9, H: 13, rate: 60, score: 0, over: false, held: new Set(), action: { icon: "↻", label: "Qayta" }, tap() {}, noFire2: true };
   let L, MW, MH, tile, obj, mons, p, dia, need, keys, lives, dead, clock, won, lastDir, msgT, cycle, base = 0, lifeTaken = new Set();
   const T = { " ": 0, "#": 1, H: 2, "^": 3, D: 4, X: 5 };
   const at = (x, y) => (x < 0 || y < 0 || x >= MW || y >= MH) ? 1 : tile[y * MW + x];
   const ob = (x, y) => obj[y * MW + x];
   function load() {
     const lv = DR_LEVELS[L % DR_LEVELS.length], m = lv.map; MH = m.length; MW = m[0].length;
-    if (g.score < base) base = g.score; g.score = base; // qayta boshlanganda shu bosqichdagi ballar qaytariladi (olmoslarni qayta yig'ib bo'lmaydi)
+    if (g.score < base) base = g.score; g.score = base; lastDir = null; // qayta boshlanganda shu bosqichdagi ballar qaytariladi (olmoslarni qayta yig'ib bo'lmaydi)
     tile = new Uint8Array(MW * MH); obj = new Uint8Array(MW * MH); mons = []; dia = 0; need = 0; keys = 0; dead = 0; won = 0; clock = 0;
     for (let y = 0; y < MH; y++) for (let x = 0; x < MW; x++) {
       const c = m[y][x] || "#", k = y * MW + x; tile[k] = T[c] ?? 0;
