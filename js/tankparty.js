@@ -6,6 +6,7 @@ import { app, header, bindBack, show, home, api, read, toast, haptic, esc, share
 import { rng } from "./bambuk-engine.js";
 import { drawTank } from "./retro-adv.js";
 
+const clamp01 = v => v < 0 ? 0 : v > 1 ? 1 : v;
 const W = 13, H = 17, SP = .085, ROUND_T = 40 * 150, COUNT = 120;
 export const TK_COL = [["#e9bf3a", "#8a6a12", "Sariq"], ["#4f8ff7", "#1d3f8a", "Ko'k"], ["#3ccf6b", "#1b6b35", "Yashil"], ["#f2555a", "#8a1f22", "Qizil"]];
 const SPAWN = [[0, H - 1, [0, -1]], [W - 1, 0, [0, 1]], [0, 0, [0, 1]], [W - 1, H - 1, [0, -1]]];
@@ -37,18 +38,18 @@ export function tkMap(seed) {
 export function makeParty(ctx) {
   let room = ctx.room; const mySlot = room.me.slot, token = room.me.token;
   const g = { W, H, rate: 40, score: 0, over: false, held: new Set(), action: { icon: "💥", label: "Otish" }, noFire2: false };
-  let wall, mine, shots, boom, round, phase, timer, kills, hits, broken, hitSeq, others, seen, sendT = 0, busy = false, submitted, lastErr = 0, seq = 0, t = 0;
+  let wall, mine, shots, boom, round, phase, timer, kills, hits, broken, hitSeq, others, seen, sendT = 0, busy = 0, reqN = 0, applied = 0, wsT = 0, submitted, lastErr = 0, seq = 0, t = 0;
   const solid = (x, y) => { const a = Math.floor(x), b = Math.floor(y); if (a < 0 || b < 0 || a >= W || b >= H) return 2; return wall[b * W + a]; };
   const tanksAlive = () => [mine, ...Object.values(others).filter(o => o.fresh && o.a)].filter(o => o && o.alive !== false && (o === mine ? mine.alive : true));
   function free(x, y) {
     const e = .04; for (const [px, py] of [[x + e, y + e], [x + .95 - e, y + e], [x + e, y + .95 - e], [x + .95 - e, y + .95 - e]]) { const v = solid(px, py); if (v && v !== 3) return false; }
-    return !Object.values(others).some(o => o.fresh && o.a && Math.abs(o.dx - x) < .9 && Math.abs(o.dy - y) < .9);
+    return true; // online jangda tanklar bir-birini to'smaydi: kechikkan raqib pozitsiyasi sizni "qotirib" qo'ymasin
   }
   function startRound() {
     round = room.round; wall = tkMap(room.seed); const [x, y, d] = SPAWN[mySlot];
     mine = { x, y, d, alive: true, cool: 0 }; shots = []; boom = []; kills = 0; hits = []; broken = new Set(); hitSeq = 0; others = {}; seen = {}; submitted = false;
     phase = "count"; timer = COUNT;
-    for (const p of room.players) if (p.slot !== mySlot) { const [ox, oy, od] = SPAWN[p.slot]; others[p.slot] = { x: ox, y: oy, dx: ox, dy: oy, d: od, a: 1, fresh: true, b: [], k: 0, name: p.name, at: Date.now() }; }
+    for (const p of room.players) if (p.slot !== mySlot) { const [ox, oy, od] = SPAWN[p.slot]; others[p.slot] = { x: ox, y: oy, dx: ox, dy: oy, d: od, a: 1, fresh: true, b: [], k: 0, name: p.name, at: Date.now(), snap: [], lastAt: 0 }; }
   }
   startRound();
   g.init = () => {};
@@ -62,32 +63,41 @@ export function makeParty(ctx) {
     if (free(nx, ny)) { mine.x = nx; mine.y = ny; }
   }
   const blast = (x, y, n = 16) => boom.push({ x, y, t: n });
+  const myState = () => ({ r: round, x: +mine.x.toFixed(2), y: +mine.y.toFixed(2), d: mine.d, a: mine.alive ? 1 : 0, k: kills,
+    b: shots.map(s => [+s.x.toFixed(2), +s.y.toFixed(2), s.d[0], s.d[1]]), h: hits.slice(-12), w: [...broken] });
   async function sync() {
-    if (busy) return; busy = true;
-    const st = { r: round, x: +mine.x.toFixed(2), y: +mine.y.toFixed(2), d: mine.d, a: mine.alive ? 1 : 0, k: kills,
-      b: shots.map(s => [+s.x.toFixed(2), +s.y.toFixed(2), s.d[0], s.d[1]]), h: hits.slice(-12), w: [...broken] };
+    if (busy >= 2) return; busy++; const n = ++reqN;
     try {
-      const r = await read("g_tk_sync", { p_id: room.id, p_slot: mySlot, p_token: token, p_st: st });
+      const r = await read("g_tk_sync", { p_id: room.id, p_slot: mySlot, p_token: token, p_st: myState() });
       if (r?.error) { if (Date.now() - lastErr > 4000) { lastErr = Date.now(); toast("Aloqa uzildi"); } return; }
+      if (n < applied) return; applied = n; // kech kelgan eski javobni tashlaymiz
       apply(r);
-    } catch (e) { /* tarmoq — keyingi safar */ } finally { busy = false; }
+    } catch (e) { /* tarmoq — keyingi safar */ } finally { busy--; }
   }
+  // tezkor kanal (Supabase Realtime): holatni har ~50 ms da to'g'ridan-to'g'ri boshqalarga yuboradi; ishlamasa — server orqali almashuv qoladi
+  const rt = ctx.realtime?.(room.id, (slot, st) => { if (slot !== mySlot) take(slot, st, 0); });
   function apply(r) {
     const nr = r.room; const prevPlayers = room.players; room = { ...room, ...nr, me: room.me };
     if (nr.status === "done") { finish(); return; }
     if (nr.round !== round) { if (nr.last) ctx.R.beep("bonus"); startRound(); g.banner = `${round}-raund · yangi xarita`; return; }
-    for (const p of nr.players) if (p.slot !== mySlot && !others[p.slot]) { const [ox, oy, od] = SPAWN[p.slot]; others[p.slot] = { x: ox, y: oy, dx: ox, dy: oy, d: od, a: 1, fresh: true, b: [], k: 0, name: p.name, at: Date.now() }; }
-    for (const [k, st] of Object.entries(r.live || {})) {
-      const slot = +k; if (slot === mySlot || st.r !== round) continue;
-      const o = others[slot]; if (!o) continue;
-      o.x = st.x; o.y = st.y; o.d = st.d || o.d; o.k = st.k || 0; o.b = (st.b || []).map(([x, y, dx, dy]) => ({ x, y, d: [dx, dy] })); o.at = Date.now() - (st.age || 0);
-      if (o.a && !st.a) blast(o.dx + .5, o.dy + .5);
-      o.a = st.a;
-      for (const i of st.w || []) if (wall[i] === 1) { wall[i] = 0; }
-      for (const [v, id] of st.h || []) { const key = slot + ":" + id; if (seen[key]) continue; seen[key] = 1; if (v === mySlot && mine.alive) { mine.alive = false; blast(mine.x + .5, mine.y + .5); ctx.R.beep("die"); ctx.R.buzz("error"); g.banner = `💥 Sizni ${o.name} urdi!`; } }
-    }
+    for (const p of nr.players) if (p.slot !== mySlot && !others[p.slot]) { const [ox, oy, od] = SPAWN[p.slot]; others[p.slot] = { x: ox, y: oy, dx: ox, dy: oy, d: od, a: 1, fresh: true, b: [], k: 0, name: p.name, at: Date.now(), snap: [], lastAt: 0 }; }
+    for (const [k, st] of Object.entries(r.live || {})) { const slot = +k; if (slot !== mySlot) take(slot, st, st.age || 0); }
     for (const o of Object.values(others)) o.fresh = Date.now() - o.at < 6000;
     void prevPlayers;
+  }
+  // raqib holatini qabul qilish (server yoki tezkor kanaldan): pozitsiyalar buferga yoziladi va ~150 ms orqadan silliq ko'rsatiladi
+  function take(slot, st, age) {
+    if (!st || st.r !== round) return;
+    const o = others[slot]; if (!o) return;
+    const at = performance.now() - age;
+    if (at <= o.lastAt) return; o.lastAt = at;
+    o.snap.push({ at, x: st.x, y: st.y }); if (o.snap.length > 12) o.snap.shift();
+    o.x = st.x; o.y = st.y; o.d = st.d || o.d; o.k = st.k || 0; o.b = (st.b || []).map(([x, y, dx, dy]) => ({ x, y, d: [dx, dy] })); o.at = Date.now() - age;
+    if (o.a && !st.a) blast(o.dx + .5, o.dy + .5);
+    o.a = st.a;
+    for (const i of st.w || []) if (wall[i] === 1) wall[i] = 0;
+    for (const [v, id] of st.h || []) { const key = slot + ":" + id; if (seen[key]) continue; seen[key] = 1; if (v === mySlot && mine.alive) { mine.alive = false; blast(mine.x + .5, mine.y + .5); ctx.R.beep("die"); ctx.R.buzz("error"); g.banner = `💥 Sizni ${o.name} urdi!`; } }
+    o.fresh = true;
   }
   function finish() {
     g.over = true; phase = "done";
@@ -108,10 +118,16 @@ export function makeParty(ctx) {
   }
   g.tick = () => {
     t++; if (mine.cool) mine.cool--;
-    if (++sendT >= 6) { sendT = 0; sync(); }
+    if (++sendT >= (rt?.ok() ? 12 : 5)) { sendT = 0; sync(); } // tezkor kanal ishlasa — server kamroq so'raladi
+    if (rt?.ok() && ++wsT >= 2) { wsT = 0; rt.send(mySlot, myState()); }
     boom.forEach(b => b.t--); boom = boom.filter(b => b.t > 0);
     // boshqalarning tanklari silliq siljiydi
-    for (const o of Object.values(others)) { if (Math.hypot(o.x - o.dx, o.y - o.dy) > 2.5) { o.dx = o.x; o.dy = o.y; } else { o.dx += (o.x - o.dx) * .3; o.dy += (o.y - o.dy) * .3; } for (const b of o.b) { b.x += b.d[0] * .35; b.y += b.d[1] * .35; } o.b = o.b.filter(b => { const v = solid(b.x, b.y); return v !== 1 && v !== 2; }); }
+    const rtNow = performance.now() - (rt?.ok() ? 110 : 230);
+    for (const o of Object.values(others)) {
+      // bufer bo'yicha interpolyatsiya: ikki snimka orasida silliq
+      const sn = o.snap; let tx = o.x, ty = o.y;
+      if (sn.length >= 2) { let i = sn.length - 1; while (i > 0 && sn[i - 1].at > rtNow) i--; const a = sn[Math.max(0, i - 1)], b = sn[i]; const f = b.at > a.at ? clamp01((rtNow - a.at) / (b.at - a.at)) : 1; tx = a.x + (b.x - a.x) * f; ty = a.y + (b.y - a.y) * f; }
+      if (Math.hypot(tx - o.dx, ty - o.dy) > 3) { o.dx = tx; o.dy = ty; } else { o.dx += (tx - o.dx) * .5; o.dy += (ty - o.dy) * .5; } for (const b of o.b) { b.x += b.d[0] * .35; b.y += b.d[1] * .35; } o.b = o.b.filter(b => { const v = solid(b.x, b.y); return v !== 1 && v !== 2; }); }
     if (phase === "count") { if (--timer <= 0) { phase = "fight"; timer = 0; ctx.R.beep("bonus"); } return; }
     if (phase !== "fight") return;
     timer++;
@@ -153,6 +169,30 @@ export function drawParty(ctx, g, w, h, t) {
   else if (v.phase === "end") big("Raund tugadi", "#ffd23f", .45, .9);
   if (v.phase === "fight") { const left = Math.max(0, Math.ceil((ROUND_T - v.timer) / 40)); ctx.font = `800 ${Math.round(s * .38)}px Inter, Arial`; ctx.fillStyle = left < 20 ? "#ff6b6b" : "rgba(255,255,255,.85)"; ctx.fillText(`⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, "0")}`, w / 2, oy + H * s - s * .25); }
   ctx.textAlign = "start";
+}
+
+// ---------- tezkor kanal: Supabase Realtime (WebSocket, Phoenix protokoli) ----------
+const RT_URL = "wss://ljilvblrbdhdizvgqtyc.supabase.co/realtime/v1/websocket?apikey=sb_publishable_dtWXod3KZbYtDS2U5_z8fQ_dMBma7IV&vsn=1.0.0";
+export function tkRealtime(roomId, onState) {
+  let ws = null, joined = false, ref = 1, hb = 0, closed = false, tries = 0;
+  const topic = "realtime:" + roomId;
+  const open = () => {
+    if (closed || tries++ > 4) return;
+    try { ws = new WebSocket(RT_URL); } catch (e) { return; }
+    ws.onopen = () => { ws.send(JSON.stringify({ topic, event: "phx_join", payload: { config: { broadcast: { ack: false, self: false }, presence: { key: "" }, postgres_changes: [], private: false } }, ref: String(ref++), join_ref: "1" }));
+      hb = setInterval(() => { try { ws.send(JSON.stringify({ topic: "phoenix", event: "heartbeat", payload: {}, ref: String(ref++) })); } catch (e) {} }, 25000); };
+    ws.onmessage = e => { let m; try { m = JSON.parse(e.data); } catch (er) { return; }
+      if (m.event === "phx_reply" && m.topic === topic && m.payload?.status === "ok") { joined = true; tries = 0; }
+      else if (m.event === "broadcast" && m.payload?.event === "st") { const p = m.payload.payload; if (p) onState(p.s, p.st); } };
+    ws.onclose = () => { joined = false; clearInterval(hb); if (!closed) setTimeout(open, 1500); };
+    ws.onerror = () => {};
+  };
+  open();
+  return {
+    ok: () => joined && ws?.readyState === 1,
+    send(slot, st) { if (!joined) return; try { ws.send(JSON.stringify({ topic, event: "broadcast", payload: { type: "broadcast", event: "st", payload: { s: slot, st } }, ref: String(ref++), join_ref: "1" })); } catch (e) {} },
+    close() { closed = true; clearInterval(hb); try { ws?.close(); } catch (e) {} },
+  };
 }
 
 // ---------- lobbi ----------
@@ -213,10 +253,11 @@ function tkLobby(room) {
 }
 // o'yin retro.js ekrani bilan ochiladi (bir xil boshqaruv: sensor yoki tugmalar)
 function tkGame(room) {
-  let inner = null, alive = true;
+  let inner = null, alive = true, rt = null, handler = null;
   return {
     busy: true, act: "retro:tankparty",
-    render() { import("./retro.js").then(m => { if (!alive) return; inner = m.retroGame("tank", { party: { room, make: R => makeParty({ room, R }), draw: drawParty } }); inner.render(); }); },
-    leave() { alive = false; inner?.leave(); },
+    render() { import("./retro.js").then(m => { if (!alive) return; rt = tkRealtime(room.id, (sl, st) => handler?.(sl, st));
+      inner = m.retroGame("tank", { party: { room, make: R => makeParty({ room, R, realtime: (id, fn) => { handler = fn; return rt; } }), draw: drawParty } }); inner.render(); }); },
+    leave() { alive = false; rt?.close(); inner?.leave(); },
   };
 }
