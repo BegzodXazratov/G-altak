@@ -1,6 +1,6 @@
 // Telegram webhook: /start → o'yinlarni ochadigan tugma; /start r_KOD → do'st chaqirgan xona;
 // kontakt yuborilsa — o'yinchi akkauntiga telefon raqami yoziladi.
-import { rpc, fullName } from "./_lib.js";
+import { rpc, fullName, isBanned } from "./_lib.js";
 import { createRequire } from "node:module";
 const iqRpc = (fn, a) => createRequire(import.meta.url)("./_iq/db.cjs").rpc(fn, a);
 const tgCall = (method, body) => fetch(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/${method}`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
@@ -31,6 +31,9 @@ export default async function handler(req, res) {
     return res.status(200).json({ ok: true });
   }
   const m = req.body?.message;
+  // butunlay bloklangan o'yinchi: bot unga umuman javob bermaydi (to'lov xabarlari yuqorida o'tib bo'lgan)
+  const fromId = m?.from?.id || req.body?.callback_query?.from?.id;
+  if (fromId && await isBanned(fromId)) return res.status(200).json({ ok: true });
   // o'yinchi botni bloklasa / qayta ochsa
   const mc = req.body?.my_chat_member;
   if (mc?.chat?.type === "private") {

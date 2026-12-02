@@ -66,6 +66,10 @@ export async function api(action, payload = {}) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ action, v: 2, ver: APP_VERSION, initData: tg?.initData || "", ...payload }),
   });
+  if (r.status === 403) {
+    document.body.innerHTML = `<div style="min-height:100vh;display:flex;align-items:center;justify-content:center;text-align:center;padding:24px;font:600 18px system-ui;background:#0b0b0d;color:#fff"><div>⛔<br><br>Siz G'altak'dan butunlay bloklangansiz.</div></div>`;
+    throw new Error("Bloklangansiz");
+  }
   if (r.status === 401) throw new Error("Telegram orqali kiring");
   if (!r.ok) throw new Error("Server xatosi");
   const j = await r.json();

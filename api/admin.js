@@ -1,6 +1,6 @@
 // Admin panel ma'lumotlari: parol (ADMIN_PASSWORD) bilan
 import crypto from "node:crypto";
-import { rpc, noteReach } from "./_lib.js";
+import { rpc, noteReach, resetBanCache } from "./_lib.js";
 import { broadcast } from "./broadcast.js";
 import { createRequire } from "node:module";
 const iqdb = createRequire(import.meta.url)("./_iq/db.cjs");
@@ -51,6 +51,13 @@ export default async function handler(req, res) {
       if (!Number.isFinite(n) || Math.abs(n) > 100000) return res.status(400).json({ ok: false, error: "Son noto'g'ri" });
       return res.status(200).json(await rpc("g_admin_rating", hasSet ? { p_tg: tg, p_set: Math.round(n) } : { p_tg: tg, p_delta: Math.round(n) }));
     }
+    if (req.body?.action === "ban") { // butunlay bloklash: o'yin, IQ va bot — hammasiga yo'l yopiladi
+      const tg = String(req.body.tg_id || ""); if (!/^\d{3,20}$/.test(tg)) return res.status(400).json({ ok: false, error: "ID noto'g'ri" });
+      const r = await rpc("g_ban", { p_tg: tg, p_on: !!req.body.on, p_reason: String(req.body.reason || "").slice(0, 200) });
+      resetBanCache();
+      return res.status(200).json(r);
+    }
+    if (req.body?.action === "banned") return res.status(200).json(await rpc("g_banned_list", {}));
     if (req.body?.action === "rating_log") return res.status(200).json(await rpc("g_admin_rating_log", {}));
     if (req.body?.action === "inbox") return res.status(200).json(await rpc("g_inbox_list", { p_limit: 100 }));
     if (req.body?.action === "inbox_seen") { await rpc("g_inbox_seen", {}); return res.status(200).json({ ok: true }); }

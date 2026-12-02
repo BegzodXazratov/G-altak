@@ -1,7 +1,7 @@
 // IQ testlar bo'limi: bitta endpoint, action bo'yicha. Telegram imzosi tekshiriladi (G'altak bilan bir xil).
 import { createRequire } from "node:module";
 import crypto from "node:crypto";
-import { verifyInitData } from "./_lib.js";
+import { verifyInitData, isBanned } from "./_lib.js";
 const require = createRequire(import.meta.url);
 const { rpc } = require("./_iq/db.cjs");
 const { buildTest } = require("./_iq/gen.cjs");
@@ -23,6 +23,7 @@ export default async function handler(req, res) {
   const b = req.body || {};
   const u = verifyInitData(b.initData || b.init_data, process.env.BOT_TOKEN);
   if (!u) return out(res, 401, { error: "auth" });
+  if (await isBanned(u.id)) return out(res, 403, { error: "banned" });
   try {
     if (b.action === "status") rpc("iq_touch_user", { p_tg: u.id, p_name: u.first_name || "", p_username: u.username || "", p_chat: false }).catch(() => {});
     switch (b.action) {

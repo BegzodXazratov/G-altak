@@ -233,6 +233,8 @@ function loginView(err = "") {
   $("#lf").onsubmit = e => { e.preventDefault(); pass = $("#pw").value; load(); };
 }
 
+var BAN = {};
+async function loadBan() { try { const l = await roomApi("banned"); if (Array.isArray(l)) { BAN = {}; l.forEach(x => BAN[String(x.tg_id)] = x); } } catch (e) {} }
 async function load() {
   try {
     const r = await fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass }) });
@@ -240,6 +242,7 @@ async function load() {
     if (!r.ok) { try { sessionStorage.removeItem("galtak-admin"); } catch (e) {} return loginView(j.error || "Xato"); }
     try { sessionStorage.setItem("galtak-admin", pass); } catch (e) {}
     data = j; SO = { ...SO, ...(j.social || {}) }; lastAt = Date.now(); if (j.now) skew = new Date(j.now) - Date.now();
+    await loadBan();
     // guruh chatida yozayotganda sahifa qayta chizilmaydi (kursor yo'qolmasin)
     if (tab === "room" && $("#rtext")) liveLabel(); else render();
     if (!timer) timer = setInterval(() => { if (!document.hidden) load(); else liveLabel(); }, 30000);
@@ -760,7 +763,7 @@ function activityView() {
 const FILTERS = [["all", "Hammasi", () => true], ["on", "Onlayn", isOn], ["play", "O'ynamoqda", p => !!doing(p)], ["new", "Bugun yangi", p => now() - new Date(p.created_at) < 864e5],
   ["nophone", "Raqamsiz", p => !p.phone], ["noname", "Ismsiz", p => !named(p)],
   ["friends", "Do'sti bor", p => (SO.fcount[p.tg_id] || 0) > 0], ["notried", "O'ynamagan", p => !triedOf(p).length],
-  ["blocked", "Botni bloklagan", p => reachOf(p) === "blocked"], ["unreach", "Bot yozolmaydi", p => ["never", "gone"].includes(reachOf(p))]];
+  ["banned", "⛔ Bloklangan", p => !!BAN[p.tg_id]], ["blocked", "Botni bloklagan", p => reachOf(p) === "blocked"], ["unreach", "Bot yozolmaydi", p => ["never", "gone"].includes(reachOf(p))]];
 const SORTS = [["seen_at", "Oxirgi kirgan"], ["created_at", "Yangi qo'shilgan"], ["rating", "Ball"], ["games", "O'yinlar soni"], ["name", "Ism (A–Z)"]];
 function rows() {
   const s = q.toLowerCase().replace(/\s/g, ""), f = FILTERS.find(x => x[0] === filt)[2];
@@ -786,6 +789,7 @@ function tagsOf(p) {
   t.push(tr.length ? `<span class="tag">🎮 sinagan: ${tr.map(g => GAME[g]?.[1] || g).join(" ")}</span>` : `<span class="tag amb">hali o'ynamagan</span>`);
   if (f) t.push(`<span class="tag">👥 ${f} do'st</span>`);
   if (m) t.push(`<span class="tag">💬 ${m} xabar</span>`);
+  if (BAN[p.tg_id]) t.unshift(`<span class="tag red">⛔ butunlay bloklangan${BAN[p.tg_id].reason ? ": " + esc(BAN[p.tg_id].reason) : ""}</span>`);
   const r = REACH_TXT[reachOf(p)]; if (r) t.push(`<span class="tag ${r[1]}">${r[0]}</span>`);
   return t.join("");
 }
@@ -802,11 +806,23 @@ function list() {
       <div class="ph2">${p.phone ? `<a class="phone" href="tel:${fphone(p.phone).replace(/\s/g, "")}">${fphone(p.phone)}</a>
         <button class="cp" data-cp="${fphone(p.phone).replace(/\s/g, "")}" title="Nusxalash">⧉</button>` : `<span class="warn bad">Raqam yuborilmagan</span>`}</div>
       <div class="stats"><div><b>${p.rating ?? 0}</b><span>ball</span></div><div><b>${p.games}</b><span>o'yin</span></div><div><b>${p.wins}</b><span>g'alaba</span></div></div>
-      <div class="when"><b>${(d => d ? `${d.icon} ${d.name}` : st ? "🟢 onlayn" : ago(p.seen_at))(doing(p))}</b><span title="${date(p.created_at)}">qo'shildi: ${ago(p.created_at)}</span></div>
+      <div class="when"><b>${(d => d ? `${d.icon} ${d.name}` : st ? "🟢 onlayn" : ago(p.seen_at))(doing(p))}</b><span title="${date(p.created_at)}">qo'shildi: ${ago(p.created_at)}</span>
+        <button class="cp" style="width:auto;padding:0 9px;margin-top:6px;${BAN[p.tg_id] ? "" : "color:var(--red)"}" data-ban="${esc(p.tg_id)}">${BAN[p.tg_id] ? "✅ Blokdan chiqarish" : "⛔ Butunlay bloklash"}</button></div>
     </div>`;
   }).join("") || `<div class="empty">Hech kim topilmadi</div>`;
   $("#cnt").textContent = `${L.length} ta o'yinchi ko'rsatilmoqda`;
   document.querySelectorAll("[data-cp]").forEach(b => b.onclick = () => navigator.clipboard?.writeText(b.dataset.cp).then(() => toast("Nusxalandi: " + b.dataset.cp)));
+  document.querySelectorAll("[data-ban]").forEach(b => b.onclick = async () => {
+    const id = b.dataset.ban, P = data.players.find(x => x.tg_id === id), nm = P?.name || P?.username || id, on = !BAN[id];
+    let reason = "";
+    if (on) {
+      if (!confirm(`${nm} (ID ${id}) butunlay bloklansinmi?\n\nU o'yinga, IQ testga kira olmaydi, bot unga javob bermaydi, reytingdan va onlayn ro'yxatdan yo'qoladi. Istalgan payt qaytarsa bo'ladi.`)) return;
+      reason = prompt("Sabab (ixtiyoriy, faqat siz ko'rasiz):", "") || "";
+    }
+    const r = await roomApi("ban", { tg_id: id, on, reason });
+    if (!r.ok) return toast(r.error || "Xato");
+    await loadBan(); toast(on ? "Butunlay bloklandi" : "Blokdan chiqarildi"); list();
+  });
 }
 
 function csv() {

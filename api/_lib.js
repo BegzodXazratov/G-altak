@@ -42,3 +42,14 @@ export async function noteReach(id, j) {
   if (r) await rpc("g_mark_reach", { p_id: String(id), p_reach: r }).catch(() => {});
   return r;
 }
+
+// Butunlay bloklangan o'yinchilar (admin «Butunlay bloklash»): 15 soniya keshlanadi
+let _ban = { at: 0, set: new Set() };
+export async function isBanned(id) {
+  if (Date.now() - _ban.at > 15000) {
+    try { const l = await rpc("g_banned_list", {}); _ban = { at: Date.now(), set: new Set((l || []).map(x => String(x.tg_id))) }; }
+    catch (e) { _ban.at = Date.now() - 10000; } // xato bo'lsa 5 soniyadan keyin qayta uriniladi
+  }
+  return _ban.set.has(String(id));
+}
+export const resetBanCache = () => { _ban.at = 0; };
