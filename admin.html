@@ -242,7 +242,7 @@ async function load() {
     data = j; SO = { ...SO, ...(j.social || {}) }; lastAt = Date.now(); if (j.now) skew = new Date(j.now) - Date.now();
     // guruh chatida yozayotganda sahifa qayta chizilmaydi (kursor yo'qolmasin)
     if (tab === "room" && $("#rtext")) liveLabel(); else render();
-    if (!timer) timer = setInterval(() => { if (!document.hidden) load(); else liveLabel(); }, 10000);
+    if (!timer) timer = setInterval(() => { if (!document.hidden) load(); else liveLabel(); }, 30000);
   } catch (e) { if (!data) loginView("Internet bilan muammo"); else liveLabel(true); }
 }
 
