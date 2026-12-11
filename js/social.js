@@ -54,10 +54,12 @@ export function profileScreen() {
             <button class="avopt ${!av ? "on" : ""}" data-av="" title="Harf">Aa</button>
             ${AVATARS.map(a => `<button class="avopt ${av === a ? "on" : ""}" data-av="${a}">${a}</button>`).join("")}
           </div>
+          <label class="lbl" style="display:flex;align-items:center;gap:10px"><input type="checkbox" id="pq" ${(() => { try { return localStorage.getItem("g_quip") !== "0"; } catch (e) { return true; } })() ? "checked" : ""}> O'yin paytida hazil yozuvlar chiqsin</label>
           <button class="btn green" data-save>Saqlash</button>
           <p class="small muted" style="margin:0">Boshqa o'yinchilar faqat ism, stiker va ballingizni ko'radi.</p>
         </div>`;
       bindBack();
+      app().querySelector("#pq").onchange = e => { try { localStorage.setItem("g_quip", e.target.checked ? "1" : "0"); } catch (x) {} };
       const inp = app().querySelector("#pn");
       inp.oninput = () => { nm = inp.value; const p = app().querySelector("#pav"); if (!av) p.textContent = nm.trim()[0] || "?"; };
       app().querySelectorAll("[data-av]").forEach(b => b.onclick = () => {

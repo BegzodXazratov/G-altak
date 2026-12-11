@@ -38,9 +38,12 @@ function pick(key) {
 }
 
 // key — BANK kaliti (yoki tayyor matn). force — throttle'ni chetlab o'tish.
+const quipOn = () => { try { return localStorage.getItem("g_quip") !== "0"; } catch (e) { return true; } };
 export function quip(key, force = false) {
+  if (!quipOn()) return;
   const now = Date.now();
-  if (!force && now - last < 2600) return;
+  if (!force && now - last < 9000) return;
+  if (force && now - last < 4000) return;
   if (!force && key === lastKey && now - last < 9000) return;
   last = now; lastKey = key;
   let el = document.getElementById("quip");
@@ -60,11 +63,6 @@ export function watcher() {
     tick({ left, started, done, mine, theirs, online }) {
       if (done || !started) return;
       if (left <= 10 && left > 0 && !said10) { said10 = true; quip("last10", true); return; }
-      if (Date.now() - lastAct > 12000) { lastAct = Date.now(); quip("idle"); return; }
-      if (online && Date.now() - lastLead > 15000) {
-        const d = mine - theirs;
-        if (d >= 3) { lastLead = Date.now(); quip("lead"); } else if (d <= -3) { lastLead = Date.now(); quip("trail"); }
-      }
     },
   };
 }

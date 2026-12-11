@@ -91,7 +91,6 @@ function showPromo() {
 }
 function enter() {
   show(menu, false);
-  setTimeout(showPromo, 1200);
   startPresence();
   const room = startParam();
   if (room) joinRoom(room);
