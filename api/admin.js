@@ -128,6 +128,10 @@ async function post(b, host) {
     r.forEach(ok => ok ? sent++ : failed++);
     await new Promise(r => setTimeout(r, 400)); // Telegram: sekundiga ~30 xabar
   }
+  if (b.audience === "one" && sent) { // bitta odamga yuborilgan xabar chatda ham ko'rinsin
+    const pl = all.find(p => String(p.tg_id) === ids[0]);
+    await rpc("g_inbox_out", { p_id: ids[0], p_name: pl?.name || "", p_username: pl?.username || "", p_text: (img ? "🖼 " : "") + text }).catch(() => {});
+  }
   return { ok: true, sent, failed };
 }
 function parseImage(v) {
