@@ -250,7 +250,7 @@ async function load() {
     data = j; SO = { ...SO, ...(j.social || {}) }; lastAt = Date.now(); if (j.now) skew = new Date(j.now) - Date.now();
     await loadBan();
     // guruh chatida yozayotganda sahifa qayta chizilmaydi (kursor yo'qolmasin)
-    if (tab === "room" && $("#rtext")) liveLabel(); else render();
+    if ((tab === "room" && $("#rtext")) || (tab === "inbox" && $("#ibwrap"))) liveLabel(); else render();
     if (!timer) timer = setInterval(() => { if (!document.hidden) load(); else liveLabel(); }, 30000);
   } catch (e) { if (!data) loginView("Internet bilan muammo"); else liveLabel(true); }
 }
@@ -554,20 +554,72 @@ async function statsView() {
   body.querySelectorAll("[data-sd]").forEach(b => b.onclick = () => { STS.days = +b.dataset.sd; statsView(); });
 }
 
-// ---------- Botga yozilgan javoblar ----------
+// ---------- Botga yozilgan javoblar: Telegramdagidek suhbatlar ----------
+let IB = { threads: [], cur: null, msgs: [], draft: "", timer: null, q: "", newq: "" };
+const ibApi = (action, extra = {}) => fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass, action, ...extra }) }).then(r => r.json());
+const ibName = t => t.name || (t.username ? "@" + t.username : "ID " + t.tg_id);
 async function inboxView() {
   const body = $("#body");
-  body.innerHTML = `<section class="panel"><p class="muted">Yuklanmoqda…</p></section>`;
-  let j; try { j = await (await fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass, action: "inbox" }) })).json(); } catch (e) { body.innerHTML = `<section class="panel"><p class="muted">Internet bilan muammo</p></section>`; return; }
-  if (tab !== "inbox") return;
-  const items = j.items || [];
-  body.innerHTML = `<section class="panel"><div class="ph"><h2>💬 Botga yozilgan javoblar</h2><span class="sp"></span><small>${items.length} ta xabar${j.unseen ? ` · ${j.unseen} ta yangi` : ""}</small></div>
-    ${items.length ? items.map(x => `<div class="hb" style="padding:10px 0;border-top:1px solid var(--line)"><div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap"><b>${esc(x.name || "Ism yo'q")}${x.username ? ` <small class="muted">@${esc(x.username)}</small>` : ""} <small class="muted">ID ${esc(x.tg_id)}</small>${x.seen ? "" : ` <span style="color:var(--accent)">● yangi</span>`}</b><small class="muted">${date(x.created_at)}</small></div>
-      ${x.reply_to ? `<div class="muted" style="font-size:12.5px;margin:4px 0;border-left:3px solid var(--line);padding-left:8px">↪ ${esc(x.reply_to.slice(0, 160))}</div>` : ""}
-      <div style="margin:4px 0;white-space:pre-wrap">${esc(x.text)}</div>
-      <button class="ibtn" data-ans="${esc(x.tg_id)}" style="font-size:12.5px">✉️ Javob yozish</button></div>`).join("") : `<p class="muted">Hali hech kim yozmagan. Foydalanuvchi botga yozsa, shu yerda ko'rinadi.</p>`}</section>`;
-  body.querySelectorAll("[data-ans]").forEach(b => b.onclick = () => { postModal(); setTimeout(() => { const a = document.querySelector("#pa"), i = document.querySelector("#pi"); if (a && i) { a.value = "one"; i.style.display = ""; i.value = b.dataset.ans; document.querySelector("#pt")?.focus(); } }, 30); });
-  if (j.unseen) { fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass, action: "inbox_seen" }) }).then(() => { data.inbox_unseen = 0; }).catch(() => {}); }
+  body.innerHTML = `<section class="panel"><div class="ph"><h2>💬 Suhbatlar</h2><span class="sp"></span><button class="ibtn" id="ibnew" style="padding:6px 12px;font-size:13px">✏️ Yangi xabar</button></div>
+    <div id="ibwrap" style="display:grid;grid-template-columns:minmax(220px,300px) 1fr;gap:14px;min-height:60vh">
+      <div id="ibl" style="overflow:auto;max-height:70vh;border-right:1px solid var(--line);padding-right:10px"></div>
+      <div id="ibc" style="display:flex;flex-direction:column;min-height:0"></div></div></section>`;
+  const st = document.createElement("style"); st.textContent = `@media(max-width:700px){#ibwrap{grid-template-columns:1fr!important}#ibwrap.chat #ibl{display:none}#ibwrap:not(.chat) #ibc{display:none}#ibl{border:0!important;padding:0!important}}
+    .ibt{display:block;width:100%;text-align:left;padding:10px;border-radius:12px;margin-bottom:2px}.ibt:hover,.ibt.on{background:var(--bg)}
+    .ibm{max-width:80%;padding:8px 12px;border-radius:14px;margin:3px 0;white-space:pre-wrap;word-break:break-word}.ibm.in{background:var(--bg);align-self:flex-start}.ibm.out{background:var(--accent);color:#1a1209;align-self:flex-end}
+    .ibm small{display:block;opacity:.6;font-size:10.5px;margin-top:2px}`;
+  body.appendChild(st);
+  $("#ibnew").onclick = ibNew;
+  await ibLoad();
+  clearInterval(IB.timer); IB.timer = setInterval(() => { if (tab !== "inbox") return clearInterval(IB.timer); if (document.activeElement?.id === "ibtx" && $("#ibtx").value) return ibLoad(true); ibLoad(true); }, 15000);
+}
+async function ibLoad(quiet) {
+  let j; try { j = await ibApi("threads"); } catch (e) { if (!quiet && $("#ibl")) $("#ibl").innerHTML = `<p class="muted">Internet bilan muammo</p>`; return; }
+  if (tab !== "inbox" || !$("#ibl")) return;
+  IB.threads = j.items || []; data.inbox_unseen = j.unseen || 0;
+  ibList();
+  if (IB.cur) { const t = await ibApi("thread", { tg_id: IB.cur.tg_id }).catch(() => null); if (t && tab === "inbox") { const n = (t.items || []).length; const was = IB.msgs.length; IB.msgs = t.items || []; ibChat(n !== was); } } else ibChat();
+}
+function ibList() {
+  const el = $("#ibl"); if (!el) return;
+  el.innerHTML = IB.threads.length ? IB.threads.map(t => `<button class="ibt${IB.cur?.tg_id === t.tg_id ? " on" : ""}" data-t="${esc(t.tg_id)}"><div style="display:flex;justify-content:space-between;gap:8px"><b style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(ibName(t))}</b><small class="muted">${date(t.at)}</small></div>
+    <div style="display:flex;justify-content:space-between;gap:8px"><span class="muted" style="font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${t.last_dir === "out" ? "Siz: " : ""}${esc((t.last || "").slice(0, 70))}</span>${t.unseen ? `<span style="background:var(--accent);color:#1a1209;border-radius:10px;padding:0 7px;font-size:12px;font-weight:700">${t.unseen}</span>` : ""}</div></button>`).join("") : `<p class="muted">Hali suhbat yo'q. «Yangi xabar» bilan o'zing birinchi yozishing mumkin.</p>`;
+  el.querySelectorAll("[data-t]").forEach(b => b.onclick = () => ibOpen(IB.threads.find(t => t.tg_id === b.dataset.t)));
+}
+async function ibOpen(t) {
+  IB.cur = { tg_id: t.tg_id, name: t.name || "", username: t.username || "" }; IB.msgs = []; IB.draft = "";
+  $("#ibwrap").classList.add("chat"); ibChat(true); ibList();
+  const r = await ibApi("thread", { tg_id: t.tg_id }).catch(() => null); if (r && IB.cur?.tg_id === t.tg_id) { IB.msgs = r.items || []; ibChat(true); }
+  const th = IB.threads.find(x => x.tg_id === t.tg_id); if (th) { th.unseen = 0; ibList(); }
+}
+function ibChat(scroll) {
+  const el = $("#ibc"); if (!el) return;
+  if (!IB.cur) { el.innerHTML = `<p class="muted" style="margin:auto">Chapdan suhbatni tanlang. Hammaga javob yozish shart emas.</p>`; return; }
+  const keep = $("#ibtx")?.value ?? IB.draft, box = $("#ibm"), atEnd = !box || box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  el.innerHTML = `<div style="display:flex;align-items:center;gap:10px;padding-bottom:8px;border-bottom:1px solid var(--line)"><button class="ibtn" id="ibback" style="padding:4px 10px">←</button><b>${esc(ibName(IB.cur))}</b><small class="muted">${IB.cur.username && IB.cur.name ? "@" + esc(IB.cur.username) + " · " : ""}ID ${esc(IB.cur.tg_id)}</small></div>
+    <div id="ibm" style="flex:1;overflow:auto;max-height:50vh;display:flex;flex-direction:column;padding:8px 0">${IB.msgs.length ? IB.msgs.map(m => `<div class="ibm ${m.dir === "out" ? "out" : "in"}">${m.reply_to ? `<div class="muted" style="font-size:12px;border-left:3px solid var(--line);padding-left:6px;margin-bottom:3px">↪ ${esc(m.reply_to.slice(0, 120))}</div>` : ""}${esc(m.text)}<small>${date(m.created_at)}</small></div>`).join("") : `<p class="muted" style="margin:auto">Hali xabar yo'q</p>`}</div>
+    <div style="display:flex;gap:8px;align-items:flex-end"><textarea id="ibtx" rows="2" maxlength="3500" placeholder="Javob yozing…" style="flex:1;resize:none;padding:10px;border-radius:12px;background:var(--bg);color:var(--ink);border:1px solid var(--line);font:inherit"></textarea><button class="ibtn" id="ibsend" style="background:var(--accent);color:#1a1209">Yuborish</button></div><div id="iberr" class="muted" style="font-size:12.5px;min-height:16px;margin-top:4px"></div>`;
+  const tx = $("#ibtx"); tx.value = keep; tx.oninput = () => IB.draft = tx.value;
+  tx.onkeydown = e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); ibSend(); } };
+  $("#ibsend").onclick = ibSend; $("#ibback").onclick = () => { IB.cur = null; $("#ibwrap").classList.remove("chat"); ibChat(); ibList(); };
+  const m = $("#ibm"); if (m && (scroll || atEnd)) m.scrollTop = m.scrollHeight;
+}
+async function ibSend() {
+  const tx = $("#ibtx"), btn = $("#ibsend"), t = tx.value.trim(); if (!t || !IB.cur) return;
+  btn.disabled = true; btn.textContent = "…";
+  const r = await ibApi("dm", { tg_id: IB.cur.tg_id, text: t, name: IB.cur.name, username: IB.cur.username }).catch(() => ({ ok: false, error: "Internet bilan muammo" }));
+  if (!r.ok) { btn.disabled = false; btn.textContent = "Yuborish"; $("#iberr").textContent = "❌ " + (r.error || "Yuborilmadi"); return; }
+  IB.draft = ""; IB.msgs.push({ text: t, dir: "out", created_at: new Date().toISOString() }); ibChat(true); ibLoad(true);
+}
+function ibNew() {
+  const el = $("#ibc"); $("#ibwrap").classList.add("chat"); IB.cur = null;
+  el.innerHTML = `<div style="display:flex;gap:10px;align-items:center;margin-bottom:8px"><button class="ibtn" id="ibback" style="padding:4px 10px">←</button><b>Kimga yozamiz?</b></div>
+    <input id="ibq" placeholder="Ism, @username yoki ID…" style="padding:10px;border-radius:12px;background:var(--bg);color:var(--ink);border:1px solid var(--line);font:inherit"><div id="ibres" style="overflow:auto;max-height:50vh;margin-top:8px"></div>`;
+  $("#ibback").onclick = () => { $("#ibwrap").classList.remove("chat"); ibChat(); };
+  const draw = () => { const q = $("#ibq").value.trim().toLowerCase().replace(/^@/, ""); const L = (data.players || []).filter(p => !q || [p.name, p.username, p.tg_id].some(v => String(v || "").toLowerCase().includes(q))).slice(0, 40);
+    $("#ibres").innerHTML = L.map(p => `<button class="ibt" data-p="${esc(p.tg_id)}"><b>${esc(p.name || p.username || "Ism yo'q")}</b> <small class="muted">${p.username ? "@" + esc(p.username) + " · " : ""}ID ${esc(p.tg_id)}</small></button>`).join("") || `<p class="muted">Topilmadi</p>`;
+    $("#ibres").querySelectorAll("[data-p]").forEach(b => b.onclick = () => { const p = data.players.find(x => x.tg_id === b.dataset.p); ibOpen({ tg_id: p.tg_id, name: p.name || "", username: p.username || "" }); }); };
+  $("#ibq").oninput = draw; draw(); $("#ibq").focus();
 }
 // ---------- IQ testlar va Stars to'lovlari ----------
 let IQC = null, IQSIG = "";

@@ -62,6 +62,18 @@ export default async function handler(req, res) {
     if (req.body?.action === "rating_log") return res.status(200).json(await rpc("g_admin_rating_log", {}));
     if (req.body?.action === "inbox") return res.status(200).json(await rpc("g_inbox_list", { p_limit: 100 }));
     if (req.body?.action === "inbox_seen") { await rpc("g_inbox_seen", {}); return res.status(200).json({ ok: true }); }
+    if (req.body?.action === "threads") return res.status(200).json(await rpc("g_inbox_threads", {}));
+    if (req.body?.action === "thread") return res.status(200).json({ items: await rpc("g_inbox_thread", { p_id: String(req.body.tg_id || "") }) });
+    if (req.body?.action === "dm") { // bitta o'yinchiga shaxsiy xabar (javob yoki birinchi bo'lib yozish)
+      const id = String(req.body.tg_id || "").trim(), text = String(req.body.text || "").trim();
+      if (!/^\d{3,15}$/.test(id)) return res.status(200).json({ ok: false, error: "ID noto'g'ri" });
+      if (!text || text.length > 3500) return res.status(200).json({ ok: false, error: "Matn 1–3500 belgi bo'lsin" });
+      const j = await fetch(`https://api.telegram.org/bot${process.env.BOT_TOKEN}/sendMessage`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ chat_id: id, text }) }).then(r => r.json());
+      await noteReach(id, j);
+      if (!j.ok) return res.status(200).json({ ok: false, error: /blocked|deactivated/i.test(j.description || "") ? "Foydalanuvchi botni bloklagan" : /chat not found/i.test(j.description || "") ? "Bu odam botni hali ishga tushirmagan" : (j.description || "Yuborilmadi") });
+      await rpc("g_inbox_out", { p_id: id, p_name: String(req.body.name || ""), p_username: String(req.body.username || ""), p_text: text });
+      return res.status(200).json({ ok: true });
+    }
     if (req.body?.action === "reach") return res.status(200).json(await reachCheck(Number(req.body.offset) || 0, req.headers.host));
     const [d, social, acts] = await Promise.all([rpc("g_admin_players", {}), rpc("g_admin_social", {}), rpc("g_admin_acts", {})]);
     const inbox = await rpc("g_inbox_list", { p_limit: 1 }).catch(() => null);
