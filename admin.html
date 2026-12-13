@@ -113,6 +113,12 @@ button{font:inherit;cursor:pointer;border:0;color:inherit;background:none}
 .hb .top{display:flex;justify-content:space-between;font-size:14px;margin-bottom:6px}.hb .top b{font-variant-numeric:tabular-nums}
 .hb .tr{height:10px;border-radius:999px;background:var(--panel2);overflow:hidden}.hb .fl{height:100%;border-radius:999px}
 
+/* statistika */
+.seg{display:flex;gap:4px;background:var(--panel2);border:1px solid var(--line);border-radius:12px;padding:3px}
+.seg button{padding:6px 12px;border-radius:9px;font-weight:600;font-size:13px;color:var(--muted)}
+.seg button[aria-pressed="true"]{background:var(--panel);color:var(--ink);box-shadow:var(--shadow)}
+.dl{font-weight:700;font-size:12.5px;color:var(--muted);white-space:nowrap}.dl.up{color:var(--green)}.dl.down{color:var(--red)}
+.kpi .s .dl.up{color:var(--green)}
 /* ijtimoiy */
 .sub{display:grid;gap:14px}.two{display:grid;grid-template-columns:1fr 1fr;gap:14px}
 .pair{display:flex;align-items:center;gap:10px;padding:10px 6px;border-bottom:1px solid var(--line);font-size:14.5px}.pair:last-child{border-bottom:0}
@@ -294,7 +300,7 @@ function render() {
       <button class="ibtn" id="rf">↻ Yangilash</button><button class="ibtn" id="pm">✉️ Xabar yuborish</button><button class="ibtn" id="bc">📢 Yangilanish xabari</button><button class="ibtn" id="csv">⬇ CSV</button><button class="ibtn" id="lo">Chiqish</button>
     </div>
     <div class="tabs">
-      ${[["dash", "Umumiy"], ["players", "O'yinchilar", P.length], ["games", "O'yinlar", live.length ? "● " + live.length : ""], ["friends", "Do'stlar", SO.friends.length], ["chats", "Chatlar", SO.chats.length], ["room", "🗨️ Guruh chati"], ["activity", "Faollik"], ["rating", "🏅 Ballar va reyting"], ["iq", "🧠 IQ va ⭐"], ["inbox", "💬 Javoblar", data.inbox_unseen ? "● " + data.inbox_unseen : ""]].map(([k, l, n]) =>
+      ${[["dash", "Umumiy"], ["players", "O'yinchilar", P.length], ["games", "O'yinlar", live.length ? "● " + live.length : ""], ["friends", "Do'stlar", SO.friends.length], ["chats", "Chatlar", SO.chats.length], ["room", "🗨️ Guruh chati"], ["activity", "Faollik"], ["rating", "🏅 Ballar va reyting"], ["iq", "🧠 IQ va ⭐"], ["stats", "📈 Statistika"], ["inbox", "💬 Javoblar", data.inbox_unseen ? "● " + data.inbox_unseen : ""]].map(([k, l, n]) =>
         `<button data-tab="${k}" aria-pressed="${tab === k}">${l}${n !== undefined && n !== "" ? `<i>${n}</i>` : ""}</button>`).join("")}
     </div>
     <div class="kpis">
@@ -323,7 +329,7 @@ function render() {
     } catch (e) { alert("Internet bilan muammo"); }
     b.disabled = false; b.textContent = "📢 Yangilanish xabari";
   };
-  if (tab === "players") playersView(); else if (tab === "games") gamesView(); else if (tab === "friends") friendsView(); else if (tab === "chats") chatsView(); else if (tab === "room") roomView(); else if (tab === "activity") activityView(); else if (tab === "rating") ratingView(); else if (tab === "iq") iqView(); else if (tab === "inbox") inboxView(); else dashView();
+  if (tab === "players") playersView(); else if (tab === "games") gamesView(); else if (tab === "friends") friendsView(); else if (tab === "chats") chatsView(); else if (tab === "room") roomView(); else if (tab === "activity") activityView(); else if (tab === "rating") ratingView(); else if (tab === "iq") iqView(); else if (tab === "inbox") inboxView(); else if (tab === "stats") statsView(); else dashView();
 }
 // erkin xabar yuborish oynasi
 function postModal() {
@@ -428,6 +434,124 @@ function byGame() {
   const B = data.by_game || {}, tot = Math.max(1, ...Object.values(B));
   return `<div class="bars">${Object.keys(GAME).map(k => `<div class="hb"><div class="top"><span>${GAME[k][1]} ${GAME[k][0]}</span><b>${B[k] || 0}</b></div>
     <div class="tr"><div class="fl" style="width:${(B[k] || 0) / tot * 100}%;background:var(--${k})"></div></div></div>`).join("")}</div>`;
+}
+
+// ---------- 📈 Statistika: kunma-kun o'sish yoki pasayish ----------
+const RETRO_N = { snake: ["Ilon", "🐍"], bounce2: ["Koptok", "🔴"], diamond: ["Diamond Rush", "💎"], rally: ["Poyga", "🏎"], tank: ["Tank", "🪖"], space: ["Kosmik hujum", "🚀"] };
+const TAB_N = { home: "🏠 Bosh sahifa", iq: "🧠 IQ test", retro: "🕹 Retro o'yinlar", friends: "👥 Do'stlar", room: "🗨️ O'yin chati", chats: "💬 Chatlar", profile: "👤 Profil" };
+const MODE_N = { online: "onlayn", ai: "AI bilan", local: "1 telefonda", solo: "yakka" };
+let STS = { days: 7, j: null, busy: false };
+const fmtD = d => { const [, m, dd] = String(d).split("-"); return `${+dd}.${m}`; };
+const WD = ["Ya", "Du", "Se", "Ch", "Pa", "Ju", "Sh"];
+const wday = d => WD[new Date(d + "T12:00:00").getDay()];
+function delta(cur, prev) {
+  if (!prev && !cur) return `<span class="dl">o'zgarmadi</span>`;
+  if (!prev) return `<span class="dl up">▲ yangi</span>`;
+  const p = Math.round((cur - prev) / prev * 100);
+  if (p === 0) return `<span class="dl">≈ o'zgarmadi</span>`;
+  return `<span class="dl ${p > 0 ? "up" : "down"}">${p > 0 ? "▲" : "▼"} ${Math.abs(p)}%</span>`;
+}
+const sum = (A, k) => A.reduce((a, x) => a + (Number(x[k]) || 0), 0);
+// bitta ko'rsatkich, kunlik ustunlar (bitta rang, sichqoncha bilan qiymat)
+function dayChart(title, A, k, note) {
+  const max = Math.max(1, ...A.map(x => Number(x[k]) || 0)), tot = sum(A, k), last = A.length - 1;
+  return `<section class="panel"><div class="ph"><h2>${title}</h2><span class="sp"></span><small>${note || `jami ${tot} · kuniga o'rtacha ${Math.round(tot / A.length * 10) / 10}`}</small></div>
+    <div class="chart">${A.map((x, i) => `<div class="col" data-t="${fmtD(x.d)} ${wday(x.d)}${i === last ? " (bugun, hali tugamagan)" : ""} · ${Number(x[k]) || 0}"><div class="b reg" style="height:${(Number(x[k]) || 0) / max * 100}%${i === last ? ";opacity:.55" : ""}"></div></div>`).join("")}</div>
+    <div class="axis">${A.map((x, i) => `<span>${A.length <= 14 || i % Math.ceil(A.length / 10) === 0 || i === last ? fmtD(x.d) : ""}</span>`).join("")}</div></section>`;
+}
+// joriy va oldingi davr taqqoslangan ro'yxat
+function cmpRows(rows, empty) {
+  rows = rows.filter(r => r.cur || r.prev).sort((a, b) => b.cur - a.cur || b.prev - a.prev);
+  if (!rows.length) return `<div class="empty">${empty}</div>`;
+  const max = Math.max(1, ...rows.map(r => r.cur));
+  return `<div class="bars">${rows.map(r => `<div class="hb"><div class="top"><span>${r.name}${r.sub ? ` <small class="muted">${r.sub}</small>` : ""}</span><span><b>${r.cur}</b> ${delta(r.cur, r.prev)} <small class="muted">avval ${r.prev}</small></span></div>
+    <div class="tr"><div class="fl" style="width:${r.cur / max * 100}%;background:${r.color || "var(--accent)"}"></div></div></div>`).join("")}</div>`;
+}
+async function statsView() {
+  const body = $("#body");
+  if (!STS.j || STS.j.days_n !== STS.days) body.innerHTML = `<section class="panel"><p class="muted">Yuklanmoqda…</p></section>`;
+  let j;
+  try {
+    j = await (await fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass, action: "stats", days: STS.days }) })).json();
+  } catch (e) { body.innerHTML = `<section class="panel"><p class="muted">Internet bilan muammo. Qayta urinib ko'ring.</p></section>`; return; }
+  if (tab !== "stats") return;
+  if (!j || !Array.isArray(j.days)) { body.innerHTML = `<section class="panel"><p class="muted">Statistika hali yoqilmagan (bazaga yangilanish qo'shilmagan) yoki xato: ${esc(j?.error || "")}</p></section>`; return; }
+  STS.j = j;
+  const N = j.days_n, P = j.days.slice(0, N), C = j.days.slice(N);
+  const avg = (A, k) => Math.round(sum(A, k) / A.length * 10) / 10;
+  const per = `so'nggi ${N} kun, oldingi ${N} kunga nisbatan`;
+  const card = (l, cur, prev, s) => kpi(l, cur, `${delta(cur, prev)} · ${s ?? `avval ${prev}`}`);
+  const chatC = sum(C, "rm") + sum(C, "dm"), chatP = sum(P, "rm") + sum(P, "dm");
+  const tracked = !!j.track_since;
+  // o'yinlar bo'yicha
+  const G = j.games || [], gm = (g, cur, kind) => G.filter(x => x.g === g && x.cur === cur && x.k === kind);
+  const gameKeys = [...new Set([...Object.keys(GAME), ...G.map(x => x.g)])];
+  const gameRows = gameKeys.map(g => {
+    const cur = gm(g, true, "room").reduce((a, x) => a + x.n, 0), prev = gm(g, false, "room").reduce((a, x) => a + x.n, 0);
+    const u = gm(g, true, "room")[0]?.u || 0;
+    const st = gm(g, true, "start"), modes = st.filter(x => x.m !== "online" && x.n).map(x => `${MODE_N[x.m] || x.m} ${x.n}`).join(", ");
+    return { name: `${GAME[g]?.[1] || "🎲"} ${GAME[g]?.[0] || esc(g)}`, cur, prev, color: GAME[g] ? `var(--${g})` : "var(--accent)", sub: [u ? `${u} kishi` : "", modes ? `+ ${modes}` : ""].filter(Boolean).join(" · ") };
+  });
+  // bo'limlar va imkoniyatlar
+  const K = j.keys || [], kv = (k, cur) => K.filter(x => x.k === k && x.cur === cur).reduce((a, x) => a + (+x.n || 0), 0);
+  const ku = (k) => K.find(x => x.k === k && x.cur)?.u || 0;
+  const PG = j.party_games || [], pv = cur => PG.filter(x => x.cur === cur).reduce((a, x) => a + x.n, 0);
+  const feat = [
+    { name: "🎮 Onlayn o'yinlar (tugagan)", cur: sum(C, "gm"), prev: sum(P, "gm") },
+    { name: "💬 Shaxsiy chat xabarlari", cur: sum(C, "dm"), prev: sum(P, "dm") },
+    { name: "🗨️ O'yin chati xabarlari", cur: sum(C, "rm"), prev: sum(P, "rm") },
+    { name: "🧠 IQ test boshlandi", cur: sum(C, "iq"), prev: sum(P, "iq"), sub: `${sum(C, "iq_done")} tasi oxirigacha` },
+    { name: "📨 Do'stga taklif", cur: sum(C, "inv"), prev: sum(P, "inv"), sub: `${sum(C, "inv_ok")} tasi qabul qilindi` },
+    { name: "🤝 Yangi do'stliklar", cur: sum(C, "fr"), prev: sum(P, "fr") },
+    { name: "🎉 Party o'yinlar (ko'pchilik)", cur: pv(true), prev: pv(false) },
+    { name: "🤖 AI bilan o'yinlar", cur: sum(C, "s_ai"), prev: sum(P, "s_ai") },
+    { name: "📱 1 telefonda 2 kishi", cur: sum(C, "s_local"), prev: sum(P, "s_local") },
+    { name: "🕹 Retro o'yinlar", cur: sum(C, "retro"), prev: sum(P, "retro") },
+  ];
+  const tabRows = Object.keys(TAB_N).map(t => ({ name: TAB_N[t], cur: kv("tab:" + t, true), prev: kv("tab:" + t, false), sub: ku("tab:" + t) ? `${ku("tab:" + t)} kishi` : "" }));
+  const retroRows = Object.keys(RETRO_N).map(g => ({ name: `${RETRO_N[g][1]} ${RETRO_N[g][0]}`, cur: kv("retro:" + g, true), prev: kv("retro:" + g, false), sub: ku("retro:" + g) ? `${ku("retro:" + g)} kishi` : "" }));
+  const H = j.hours || [], hmax = Math.max(1, ...H.map(h => h.n)), hn = h => H.find(x => x.h === h)?.n || 0;
+  const peak = H.length ? H.reduce((a, b) => b.n > a.n ? b : a) : null;
+  const top = (L, u) => L.length ? L.map((x, i) => `<div class="pair"><b>${i + 1}.</b> ${esc(x.name || "Ismsiz")}<span class="sp"></span><span class="mu">${x.n} ${u}</span></div>`).join("") : `<div class="empty">Bu davrda hali yo'q</div>`;
+  const T = j.totals || {};
+  body.innerHTML = `
+    <section class="panel" style="margin-bottom:14px"><div class="ph" style="margin:0;flex-wrap:wrap"><h2>📈 Statistika</h2><small>${per} · bugungi kun hali tugamagan</small><span class="sp"></span>
+      <div class="seg">${[7, 14, 30].map(n => `<button data-sd="${n}" aria-pressed="${STS.days === n}">${n} kun</button>`).join("")}</div></div></section>
+    <div class="kpis">
+      ${card("👥 Kuniga faol o'yinchi", avg(C, "act"), avg(P, "act"), `o'rtacha · avval ${avg(P, "act")}`)}
+      ${card("🆕 Yangi o'yinchilar", sum(C, "reg"), sum(P, "reg"))}
+      ${card("🎮 Onlayn o'yinlar", sum(C, "gm"), sum(P, "gm"))}
+      ${card("💬 Chat xabarlari", chatC, chatP)}
+      ${card("🔁 Qaytib kelganlar", avg(C, "ret"), avg(P, "ret"), `kuniga o'rtacha · avval ${avg(P, "ret")}`)}
+      ${card("⏳ Sherik topilmadi", sum(C, "canc"), sum(P, "canc"), `qidirib, raqib kelmagan · avval ${sum(P, "canc")}`)}
+      ${card("🧠 IQ testlar", sum(C, "iq"), sum(P, "iq"))}
+      ${kpi("🚫 Botni bloklagan", T.reach_blocked ?? "—", `jami ${T.players ?? "?"} o'yinchidan · bu davrda +${sum(C, "blk")}`)}
+    </div>
+    <div class="two" style="margin-bottom:14px">
+      ${dayChart("👥 Faol o'yinchilar, kunlik", C, "act")}
+      ${dayChart("🆕 Yangi o'yinchilar, kunlik", C, "reg")}
+      ${dayChart("🎮 Onlayn o'yinlar, kunlik", C, "gm")}
+      ${dayChart("💬 Shaxsiy chat xabarlari, kunlik", C, "dm")}
+    </div>
+    <div class="two" style="margin-bottom:14px">
+      <section class="panel"><div class="ph"><h2>🎲 Qaysi o'yinlar ko'p o'ynalyapti</h2><span class="sp"></span><small>onlayn, tugagan o'yinlar</small></div>${cmpRows(gameRows, "Bu davrda onlayn o'yin bo'lmadi")}</section>
+      <section class="panel"><div class="ph"><h2>✨ Nimadan ko'proq foydalanishyapti</h2><span class="sp"></span><small>${per}</small></div>${cmpRows(feat, "Ma'lumot yo'q")}</section>
+    </div>
+    <div class="two" style="margin-bottom:14px">
+      <section class="panel"><div class="ph"><h2>📂 Qaysi bo'limlar ochilyapti</h2></div>${cmpRows(tabRows, "Yangilanish saytga chiqqandan keyin yozila boshlaydi")}</section>
+      <section class="panel"><div class="ph"><h2>🕹 Retro o'yinlar</h2></div>${cmpRows(retroRows, "Yangilanish saytga chiqqandan keyin kunma-kun yozila boshlaydi")}</section>
+    </div>
+    <div class="two" style="margin-bottom:14px">
+      <section class="panel"><div class="ph"><h2>🏆 Eng ko'p o'ynaganlar</h2><span class="sp"></span><small>so'nggi ${N} kun</small></div>${top(j.top_players || [], "o'yin")}</section>
+      <section class="panel"><div class="ph"><h2>💬 Eng ko'p yozganlar</h2><span class="sp"></span><small>shaxsiy chat va o'yin chati</small></div>${top(j.top_chat || [], "xabar")}</section>
+    </div>
+    <section class="panel" style="margin-bottom:14px"><div class="ph"><h2>🕒 Qaysi soatlarda ko'p o'ynashadi</h2><span class="sp"></span><small>${peak ? `eng faol: ${String(peak.h).padStart(2, "0")}:00 · ` : ""}Toshkent vaqti, so'nggi ${N} kun</small></div>
+      <div class="chart">${Array.from({ length: 24 }, (_, h) => `<div class="col" data-t="${String(h).padStart(2, "0")}:00 · ${hn(h)} o'yin"><div class="b reg" style="height:${hn(h) / hmax * 100}%"></div></div>`).join("")}</div>
+      <div class="axis">${Array.from({ length: 24 }, (_, h) => `<span>${h % 3 === 0 ? h : ""}</span>`).join("")}</div></section>
+    <section class="panel"><div class="ph"><h2>ℹ️ Raqamlar nimadan olinadi</h2></div>
+      <p class="muted" style="margin:0 0 8px;font-size:14px"><b>Faol o'yinchi</b> — o'sha kuni ro'yxatdan o'tgan, onlayn o'yin boshlagan, chatga yozgan, taklif yuborgan yoki IQ test boshlagan har bir kishi${tracked ? ", hamda ilovani ochganlar" : ""}. <b>Qaytib kelganlar</b> — ulardan avvalroq ro'yxatdan o'tganlari.</p>
+      <p class="muted" style="margin:0;font-size:14px">${tracked ? `Ilovaga kirishlar, AI bilan va 1 telefonda o'yinlar, retro o'yinlar va bo'limlar ${fmtD(j.track_since)} dan beri kunma-kun yozilyapti.` : `Ilovaga kirishlar, AI bilan va 1 telefonda o'yinlar, retro o'yinlar va bo'limlar oldin kunma-kun saqlanmagan. Yangilanish saytga chiqqan kundan boshlab yozila boshlaydi, shuning uchun ular hozircha bo'sh.`}</p></section>`;
+  body.querySelectorAll("[data-sd]").forEach(b => b.onclick = () => { STS.days = +b.dataset.sd; statsView(); });
 }
 
 // ---------- Botga yozilgan javoblar ----------

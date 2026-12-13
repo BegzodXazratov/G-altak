@@ -72,7 +72,9 @@ export default async function handler(req, res) {
       case "ping":
         {
           const [pg, , rc] = await Promise.all([rpc("g_ping", { p_id: id }), rpc("g_set_act", { p_id: id, p_act: String(b.act || "") }).catch(() => {}),
-            rpc("g_room_count", { p_id: id, p_after: Number(b.rl) || 0 }).catch(() => null)]);
+            rpc("g_room_count", { p_id: id, p_after: Number(b.rl) || 0 }).catch(() => null),
+            // statistika: pastki menyu bo'limi faqat almashganda keladi
+            /^[a-z]{2,10}$/.test(String(b.tab || "")) ? rpc("g_track_tab", { p_id: id, p_tab: String(b.tab) }).catch(() => {}) : null]);
           out = rc ? { ...pg, room_last: rc.last, room_n: rc.n } : pg;
         }
         break;

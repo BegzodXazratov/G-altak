@@ -1,5 +1,5 @@
 import { toggleTheme, app, setupTelegram, show, startParam, tg, inTelegram, api, setProfile, profile, me, score, esc, toast,
-  header, bindBack, read, refreshProfile, haptic, nav, scoreCard, level, botUsername, back, gameSeconds, setGameSeconds, TIMES, isBusy, MAX_SCORE, goTab, currentAct } from "./core.js";
+  header, bindBack, read, refreshProfile, haptic, nav, scoreCard, level, botUsername, back, gameSeconds, setGameSeconds, TIMES, isBusy, MAX_SCORE, goTab, currentAct, currentTab } from "./core.js";
 import { shashkaMenu, joinRoom, createPrivate as newShashka } from "./shashka.js";
 import { sozMenu, createPrivate as newSoz } from "./soz.js";
 import { gugurtMenu, createPrivate as newGug } from "./gugurt.js";
@@ -100,14 +100,16 @@ nav.askName = () => show(registerScreen(), false);
 // ---------- onlayn holat va takliflar ----------
 const GNAME = { shashka: "Shashka", soz: "Topqir", gugurt: "Gugurt", kim: "Kim topadi?", shch: "SH-chyot", chess: "Shaxmat", arch: "Kamonchi", ww4: "World War 4", mol: "Molekula", bambuk: "Bambuk", xo: "X | O", lab: "Labirint" };
 const GICON = { shashka: "⚫", soz: "🔤", gugurt: "🔥", kim: "🔢", shch: "🧮", chess: "♞", arch: "🏹", ww4: "⚔️", mol: "⬡", bambuk: "🐼", xo: "❌", lab: "🌀" };
-let presence = null;
+let presence = null, lastTab = "";
 const seenInv = new Set();
 function startPresence() {
   if (presence) return;
   const ping = async () => {
     if (document.hidden) return;
     try {
-      const r = await api("ping", { act: currentAct(), rl: roomSeen() || 0 });
+      const t = currentTab(), tab = t && t !== lastTab ? t : undefined; // statistika: bo'lim almashganda bir marta
+      const r = await api("ping", { act: currentAct(), rl: roomSeen() || 0, tab });
+      if (tab) lastTab = tab;
       applyPing(r);
       (r.declined || []).forEach(n => toast(`${n} taklifni rad etdi`));
       if (r.busy || isBusy()) return; // o'yin paytida takliflar xalaqit bermaydi
