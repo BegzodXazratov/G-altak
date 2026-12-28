@@ -239,20 +239,28 @@ function loginView(err = "") {
   $("#lf").onsubmit = e => { e.preventDefault(); pass = $("#pw").value; load(); };
 }
 
-var BAN = {};
+var BAN = {}, retries = 0;
 async function loadBan() { try { const l = await roomApi("banned"); if (Array.isArray(l)) { BAN = {}; l.forEach(x => BAN[String(x.tg_id)] = x); } } catch (e) {} }
 async function load() {
   try {
     const r = await fetch("/api/admin", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ password: pass }) });
     const j = await r.json();
-    if (!r.ok) { try { sessionStorage.removeItem("galtak-admin"); } catch (e) {} return loginView(j.error || "Xato"); }
+    if (r.status === 401) { try { sessionStorage.removeItem("galtak-admin"); } catch (e) {} pass = ""; data = null; return loginView(j.error || "Parol noto'g'ri"); }
+    if (!r.ok) throw new Error(j.error || "server"); // vaqtinchalik xato: paneldan chiqarilmaydi
     try { sessionStorage.setItem("galtak-admin", pass); } catch (e) {}
     data = j; SO = { ...SO, ...(j.social || {}) }; lastAt = Date.now(); if (j.now) skew = new Date(j.now) - Date.now();
     await loadBan();
     // guruh chatida yozayotganda sahifa qayta chizilmaydi (kursor yo'qolmasin)
     if ((tab === "room" && $("#rtext")) || (tab === "inbox" && $("#ibwrap"))) liveLabel(); else render();
     if (!timer) timer = setInterval(() => { if (!document.hidden) load(); else liveLabel(); }, 30000);
-  } catch (e) { if (!data) loginView("Internet bilan muammo"); else liveLabel(true); }
+    retries = 0;
+  } catch (e) {
+    if (!pass) return;
+    if (data) return liveLabel(true);
+    if (++retries > 5) { retries = 0; return loginView("Server javob bermayapti, birozdan keyin qayta urinib ko'ring"); }
+    $("#app").innerHTML = `<div class="login"><img src="img/logo.png" alt=""><h1 class="disp">G'altak <span>admin</span></h1><p class="muted">Server band, qayta ulanyapman…</p></div>`;
+    setTimeout(() => { if (pass && !data) load(); }, 3000);
+  }
 }
 
 function liveLabel(fail) {

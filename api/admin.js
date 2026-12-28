@@ -75,9 +75,11 @@ export default async function handler(req, res) {
       return res.status(200).json({ ok: true });
     }
     if (req.body?.action === "reach") return res.status(200).json(await reachCheck(Number(req.body.offset) || 0, req.headers.host));
-    const [d, social, acts] = await Promise.all([rpc("g_admin_players", {}), rpc("g_admin_social", {}), rpc("g_admin_acts", {})]);
+    // Asosiy ro'yxat bir marta qayta uriniladi; qo'shimcha bo'limlar yiqilsa panel baribir ochiladi
+    const soft = (fn) => rpc(fn, {}).catch(e => { console.error(e); return null; });
+    const [d, social, acts] = await Promise.all([rpc("g_admin_players", {}).catch(() => rpc("g_admin_players", {})), soft("g_admin_social"), soft("g_admin_acts")]);
     const inbox = await rpc("g_inbox_list", { p_limit: 1 }).catch(() => null);
-    res.status(200).json({ ...d, inbox_unseen: inbox?.unseen || 0, social: { ...social, acts } });
+    res.status(200).json({ ...d, inbox_unseen: inbox?.unseen || 0, social: { ...(social || {}), ...(acts ? { acts } : {}) } });
   } catch (e) {
     console.error(e);
     res.status(500).json({ error: "server" });
